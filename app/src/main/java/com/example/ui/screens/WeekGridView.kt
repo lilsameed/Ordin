@@ -494,7 +494,7 @@ private fun GridDayHeaderCell(
         if (dayHeader.isToday) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = colors.accent,
+                color = colors.badgeBg,
                 modifier = Modifier.fillMaxSize()
             ) {
                 Column(
@@ -507,7 +507,7 @@ private fun GridDayHeaderCell(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = colors.onAccent.copy(alpha = 0.85f)
+                        color = colors.badgeText.copy(alpha = 0.85f)
                     )
                     Spacer(modifier = Modifier.height(1.dp))
                     Text(
@@ -516,7 +516,7 @@ private fun GridDayHeaderCell(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = colors.onAccent
+                        color = colors.badgeText
                     )
                 }
             }

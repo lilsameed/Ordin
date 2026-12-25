@@ -535,6 +535,14 @@ fun AdminDashboardScreen(
                                         "Classes continue during exams turned off. Lectures are hidden and lecture reminders pause during exams."
                                     }
                                 },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = colors.onPrimary,
+                                    checkedTrackColor = colors.primary,
+                                    checkedBorderColor = colors.primary,
+                                    uncheckedThumbColor = colors.surface,
+                                    uncheckedTrackColor = colors.switchOffTrack,
+                                    uncheckedBorderColor = colors.outlineBorder
+                                ),
                                 modifier = Modifier.testTag("admin_classes_continue_switch")
                             )
                         }

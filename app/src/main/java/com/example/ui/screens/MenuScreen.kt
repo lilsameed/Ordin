@@ -47,7 +47,6 @@ fun MenuScreen(
     onSwitchToTeacher: () -> Unit,
     onSwitchToStudent: () -> Unit,
     onOpenReminders: () -> Unit,
-    onOpenWidgetSetup: () -> Unit = {},
     onOpenFeedback: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -268,9 +267,6 @@ fun MenuScreen(
 
         // C. Group "Preferences"
         item(key = "menu_preferences_group") {
-            val widgetPinned = remember(context) {
-                com.example.widget.OrdinWidgetUpdater.hasPinnedWidgets(context)
-            }
             MenuSectionGroup(caption = "Preferences") {
                 MenuOneLineRow(
                     icon = Icons.Outlined.Notifications,
@@ -278,14 +274,6 @@ fun MenuScreen(
                     trailingValue = remindersLabel,
                     onClick = onOpenReminders,
                     modifier = Modifier.testTag("menu_reminders_row")
-                )
-                MenuRowDivider()
-                MenuOneLineRow(
-                    icon = Icons.Outlined.Widgets,
-                    title = "Home screen widget",
-                    trailingValue = if (widgetPinned) "Added" else "Add",
-                    onClick = onOpenWidgetSetup,
-                    modifier = Modifier.testTag("menu_widget_row")
                 )
                 MenuRowDivider()
                 MenuOneLineRow(

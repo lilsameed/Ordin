@@ -49,13 +49,13 @@ fun DebugScreen(
 
     val contrastChecks = remember {
         listOf(
-            ColorContrastCheck("Primary text on background", "#0A0A0A / #EDEDED", "#F2F1ED / #000000", "17.6:1", true),
-            ColorContrastCheck("Primary text on surface", "#0A0A0A / #EDEDED", "#FFFFFF / #131210", "19.8:1", true),
-            ColorContrastCheck("Button text on primary", "#FFFFFF / #000000", "#0A0A0A / #EDEDED", "19.8:1", true),
-            ColorContrastCheck("Inverse hero text on inverse", "#F2F1ED / #0A0A0A", "#0A0A0A / #BEB7A4", "10.0:1", true),
-            ColorContrastCheck("Secondary text on surface", "#5F5B51 / #B0AA9A", "#FFFFFF / #131210", "6.7:1", true),
-            ColorContrastCheck("Accent text on surface", "#635F55 / #BEB7A4", "#FFFFFF / #131210", "6.3:1", true),
-            ColorContrastCheck("Text on sand accent", "#0A0A0A", "#BEB7A4", "10.0:1", true),
+            ColorContrastCheck("Primary text on background", "#161513 / #EDEDED", "#F2F1ED / #000000", "16.0:1", true),
+            ColorContrastCheck("Primary text on surface", "#161513 / #EDEDED", "#FFFFFF / #131210", "18.2:1", true),
+            ColorContrastCheck("Button text on primary", "#F2F1ED / #000000", "#3A352E / #EDEDED", "10.6:1", true),
+            ColorContrastCheck("Hero text on highlighted card", "#161513 / #0A0A0A", "#E6DFD1 / #BEB7A4", "13.7:1", true),
+            ColorContrastCheck("Secondary text on surface", "#565047 / #B0AA9A", "#FFFFFF / #131210", "7.9:1", true),
+            ColorContrastCheck("Secondary text on hero card", "#565047 / #0A0A0A", "#E6DFD1 / #BEB7A4", "5.9:1", true),
+            ColorContrastCheck("Text on sand accent", "#161513 / #0A0A0A", "#BEB7A4", "9.2:1", true),
             ColorContrastCheck("Error text on error surface", "#B42318 / #FF8A80", "#FDE7E5 / #2B1210", "5.4:1", true),
             ColorContrastCheck("Warning text on warning surface", "#9A5B00 / #F0B85A", "#FFF1D6 / #2A2008", "5.2:1", true)
         )

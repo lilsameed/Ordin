@@ -47,7 +47,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
+import com.example.model.DisplayDateScheduleMode
 import com.example.model.ExamDateViewContent
+import com.example.model.ExamPaperDisplay
 import com.example.model.ExamPhase
 import com.example.model.Lecture
 import com.example.model.UserProfile
@@ -88,12 +90,12 @@ fun TimetableScreen(viewModel: TimetableViewModel) {
     var showMyClassScreen by remember { mutableStateOf(false) }
     var showFeedbackScreen by remember { mutableStateOf(false) }
     var showAboutScreen by remember { mutableStateOf(false) }
-    var showWidgetSetupScreen by remember { mutableStateOf(false) }
     var wizardTeacherMode by remember { mutableStateOf(false) }
     var showSignInOverlayForGuest by remember { mutableStateOf(false) }
     var studentTabStack by remember { mutableStateOf(listOf(StudentTab.HOME)) }
     var teacherTabStack by remember { mutableStateOf(listOf(TeacherTab.TODAY)) }
     var openExamDateSheetRequestCount by remember { mutableStateOf(0) }
+    var resetTodayRequestCount by remember { mutableStateOf(0) }
     val pendingNotificationTarget by viewModel.pendingNotificationTarget.collectAsState()
 
     fun pushStudentTab(target: StudentTab) {
@@ -132,7 +134,6 @@ fun TimetableScreen(viewModel: TimetableViewModel) {
             showFeedbackScreen = false
             showAboutScreen = false
             showAlertsScreen = false
-            showWidgetSetupScreen = false
             studentTabStack = listOf(StudentTab.HOME)
             teacherTabStack = listOf(TeacherTab.TODAY)
         }
@@ -166,6 +167,7 @@ fun TimetableScreen(viewModel: TimetableViewModel) {
                 studentTabStack = listOf(StudentTab.HOME)
                 teacherTabStack = listOf(TeacherTab.TODAY)
                 viewModel.resetSelectedDayToToday()
+                resetTodayRequestCount += 1
             }
         }
         viewModel.consumeNotificationTarget()
@@ -222,14 +224,6 @@ fun TimetableScreen(viewModel: TimetableViewModel) {
         NotificationSettingsScreen(
             viewModel = viewModel,
             onBack = { viewModel.showNotificationSettings(false) }
-        )
-        return
-    }
-
-    if (showWidgetSetupScreen) {
-        WidgetSetupScreen(
-            viewModel = viewModel,
-            onBack = { showWidgetSetupScreen = false }
         )
         return
     }
@@ -353,12 +347,12 @@ fun TimetableScreen(viewModel: TimetableViewModel) {
             profile = teacherProfile,
             tabStack = teacherTabStack,
             openExamDateSheetRequestCount = openExamDateSheetRequestCount,
+            resetTodayRequestCount = resetTodayRequestCount,
             onSelectTab = ::pushTeacherTab,
             onPopTab = ::popTeacherTab,
             onBackAtRoot = returnToAdminDashboard,
             onOpenAlerts = { showAlertsScreen = true },
             onOpenReminders = { viewModel.showNotificationSettings(true) },
-            onOpenWidgetSetup = { showWidgetSetupScreen = true },
             onOpenProfile = { viewModel.showProfile(true) },
             onOpenMyClass = { showMyClassScreen = true },
             onOpenFeedback = { showFeedbackScreen = true },
@@ -390,6 +384,7 @@ fun TimetableScreen(viewModel: TimetableViewModel) {
         student = studentProfile,
         tabStack = studentTabStack,
         openExamDateSheetRequestCount = openExamDateSheetRequestCount,
+        resetTodayRequestCount = resetTodayRequestCount,
         onSelectTab = ::pushStudentTab,
         onPopTab = ::popStudentTab,
         onBackAtRoot = returnToAdminDashboard,
@@ -397,7 +392,6 @@ fun TimetableScreen(viewModel: TimetableViewModel) {
         onOpenMyClass = { showMyClassScreen = true },
         onOpenAlerts = { showAlertsScreen = true },
         onOpenReminders = { viewModel.showNotificationSettings(true) },
-        onOpenWidgetSetup = { showWidgetSetupScreen = true },
         onOpenFeedback = { showFeedbackScreen = true },
         onOpenAbout = { showAboutScreen = true },
         onOpenProfile = { viewModel.showProfile(true) },
@@ -423,6 +417,7 @@ private fun StudentMainShell(
     student: UserProfile.Student,
     tabStack: List<StudentTab>,
     openExamDateSheetRequestCount: Int = 0,
+    resetTodayRequestCount: Int = 0,
     onSelectTab: (StudentTab) -> Unit,
     onPopTab: () -> Unit,
     onBackAtRoot: (() -> Unit)? = null,
@@ -430,7 +425,6 @@ private fun StudentMainShell(
     onOpenMyClass: () -> Unit,
     onOpenAlerts: () -> Unit,
     onOpenReminders: () -> Unit,
-    onOpenWidgetSetup: () -> Unit,
     onOpenFeedback: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -556,6 +550,7 @@ private fun StudentMainShell(
                     student = student,
                     nowMillis = nowMillis,
                     openExamDateSheetRequestCount = openExamDateSheetRequestCount,
+                    resetTodayRequestCount = resetTodayRequestCount,
                     onOpenSwitchClass = onOpenSwitchClass,
                     onOpenAlerts = onOpenAlerts,
                     onOpenProfile = onOpenProfile,
@@ -577,7 +572,6 @@ private fun StudentMainShell(
                     onSwitchToTeacher = onSwitchToTeacher,
                     onSwitchToStudent = {},
                     onOpenReminders = onOpenReminders,
-                    onOpenWidgetSetup = onOpenWidgetSetup,
                     onOpenFeedback = onOpenFeedback,
                     onOpenAbout = onOpenAbout,
                     onOpenProfile = onOpenProfile,
@@ -607,6 +601,7 @@ private fun StudentHomeContent(
     student: UserProfile.Student,
     nowMillis: Long,
     openExamDateSheetRequestCount: Int = 0,
+    resetTodayRequestCount: Int = 0,
     onOpenSwitchClass: () -> Unit,
     onOpenAlerts: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -633,22 +628,16 @@ private fun StudentHomeContent(
     val classId = remember(resolvedClass, activeFilter) {
         resolvedClass?.id ?: activeFilter.classId
     }
-    val classTimetable = remember(timetableData, classId, days) {
-        resolveClassWeekTimetable(timetableData, classId, days)
+    val allSevenDays = remember {
+        listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    }
+    val classTimetable = remember(timetableData, classId, allSevenDays) {
+        resolveClassWeekTimetable(timetableData, classId, allSevenDays)
     }
 
     val holidays by viewModel.holidays.collectAsState()
     val campusNotice by viewModel.campusNotice.collectAsState()
     var dismissedNoticeKey by remember { mutableStateOf<String?>(null) }
-    val hasLecturesByDay = remember(classTimetable, days) {
-        days.associateWith { day -> classTimetable[day]?.isNotEmpty() == true }
-    }
-    val holidayDaysInActiveWeek = remember(holidays, student, resolvedClass, days, nowMillis) {
-        days.filter { day ->
-            val dateKey = com.example.util.HolidayEngine.dateKeyForTeachingDayInActiveWeek(day, nowMillis)
-            com.example.util.HolidayEngine.findHolidaysForStudentOnDate(holidays, student, resolvedClass, dateKey).isNotEmpty()
-        }.toSet()
-    }
 
     val accountPhotoUrl = customProfileImage.ifBlank { currentUser?.photoUrl.orEmpty() }
     val accountDisplayName = customUserName.ifBlank {
@@ -691,14 +680,50 @@ private fun StudentHomeContent(
     }
     var showFullDateSheet by remember { mutableStateOf(false) }
     var lastHandledExamRequestCount by remember { mutableStateOf(0) }
-    var selectedExamDateKey by remember(examState.phase, classId, todayDateKey) {
+    var selectedDateKey by remember(classId, todayDateKey, resetTodayRequestCount) {
         mutableStateOf<String?>(null)
+    }
+
+    val paperDateKeys = remember(examState.allClassPapers) {
+        examState.allClassPapers.map { it.paper.date }.toSet()
+    }
+    val homeWeekStrip = remember(
+        todayDateKey,
+        selectedDateKey,
+        examState.firstExamDate,
+        examState.lastExamDate,
+        paperDateKeys,
+        classTimetable,
+        holidays,
+        student,
+        resolvedClass
+    ) {
+        ExamScheduleEngine.buildHomeWeekStrip(
+            todayDateKey = todayDateKey,
+            selectedDateKey = selectedDateKey,
+            firstExamDate = examState.firstExamDate,
+            lastExamDate = examState.lastExamDate,
+            paperDateKeys = paperDateKeys,
+            hasLectureOnDay = { dayName -> classTimetable[dayName]?.isNotEmpty() == true },
+            isHolidayOnDate = { dateKey ->
+                com.example.util.HolidayEngine.findHolidaysForStudentOnDate(
+                    holidays = holidays,
+                    student = student,
+                    classInfo = resolvedClass,
+                    dateKey = dateKey
+                ).isNotEmpty()
+            }
+        )
+    }
+    val effectiveDateKey = remember(selectedDateKey, homeWeekStrip) {
+        selectedDateKey?.takeIf { key -> homeWeekStrip.items.any { it.dateKey == key } }
+            ?: homeWeekStrip.defaultSelectedDateKey
     }
 
     LaunchedEffect(openExamDateSheetRequestCount, examState.allClassPapers.size) {
         if (openExamDateSheetRequestCount > lastHandledExamRequestCount) {
             lastHandledExamRequestCount = openExamDateSheetRequestCount
-            selectedExamDateKey = null
+            selectedDateKey = null
             if (examState.allClassPapers.isNotEmpty()) {
                 showFullDateSheet = true
             }
@@ -711,34 +736,28 @@ private fun StudentHomeContent(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp)
-            .pointerInput(selectedDay, days, examState.phase, examState.dayStripItems, selectedExamDateKey, todayDateKey) {
+            .pointerInput(homeWeekStrip, effectiveDateKey) {
                 detectHorizontalDragGestures(
                     onDragStart = { dragAccumulated = 0f },
                     onHorizontalDrag = { _, dragAmount -> dragAccumulated += dragAmount },
                     onDragEnd = {
-                        if (examState.phase == ExamPhase.ACTIVE && examState.dayStripItems.isNotEmpty()) {
-                            val currentKey = selectedExamDateKey ?: todayDateKey
-                            val currentIdx = examState.dayStripItems.indexOfFirst { it.dateKey == currentKey }
-                            if (currentIdx >= 0) {
-                                val nextKey = when {
-                                    dragAccumulated < -90f && currentIdx < examState.dayStripItems.lastIndex ->
-                                        examState.dayStripItems[currentIdx + 1].dateKey
-                                    dragAccumulated > 90f && currentIdx > 0 ->
-                                        examState.dayStripItems[currentIdx - 1].dateKey
-                                    else -> null
-                                }
-                                if (nextKey != null) {
-                                    selectedExamDateKey = if (nextKey == todayDateKey) null else nextKey
-                                }
+                        val stripItems = homeWeekStrip.items
+                        val currentIdx = stripItems.indexOfFirst { it.dateKey == effectiveDateKey }
+                        if (currentIdx >= 0) {
+                            val nextSlot = when {
+                                dragAccumulated < -90f && currentIdx < stripItems.lastIndex ->
+                                    stripItems[currentIdx + 1]
+                                dragAccumulated > 90f && currentIdx > 0 ->
+                                    stripItems[currentIdx - 1]
+                                else -> null
                             }
-                        } else {
-                            val currentIndex = days.indexOfFirst { it.equals(selectedDay, ignoreCase = true) }
-                            if (currentIndex >= 0) {
-                                if (dragAccumulated < -90f && currentIndex < days.lastIndex) {
-                                    viewModel.setSelectedDay(days[currentIndex + 1])
-                                } else if (dragAccumulated > 90f && currentIndex > 0) {
-                                    viewModel.setSelectedDay(days[currentIndex - 1])
+                            if (nextSlot != null) {
+                                selectedDateKey = if (nextSlot.dateKey == homeWeekStrip.defaultSelectedDateKey) {
+                                    null
+                                } else {
+                                    nextSlot.dateKey
                                 }
+                                viewModel.setSelectedDay(nextSlot.dayName)
                             }
                         }
                         dragAccumulated = 0f
@@ -872,25 +891,19 @@ private fun StudentHomeContent(
             }
         }
 
-        // Day strip card (exam strip with dots + following week during active exams, normal strip otherwise)
-        if (examState.phase == ExamPhase.ACTIVE) {
-            ExamDayStripCard(
-                items = examState.dayStripItems,
-                selectedDateKey = selectedExamDateKey,
-                onDateSelected = { clickedKey ->
-                    selectedExamDateKey = if (clickedKey == todayDateKey) null else clickedKey
+        // Fixed single-week date strip — identical layout, size, and behavior on normal & exam days
+        HomeDateStripCard(
+            items = homeWeekStrip.items,
+            selectedDateKey = effectiveDateKey,
+            onDateSelected = { slot ->
+                selectedDateKey = if (slot.dateKey == homeWeekStrip.defaultSelectedDateKey) {
+                    null
+                } else {
+                    slot.dateKey
                 }
-            )
-        } else {
-            DayStripCard(
-                daysList = days,
-                selectedDay = selectedDay,
-                onDaySelected = { viewModel.setSelectedDay(it) },
-                hasLecturesByDay = hasLecturesByDay,
-                nowMillis = nowMillis,
-                holidayDays = holidayDaysInActiveWeek
-            )
-        }
+                viewModel.setSelectedDay(slot.dayName)
+            }
+        )
 
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -952,8 +965,8 @@ private fun StudentHomeContent(
                             onClick = onOpenSwitchClass,
                             shape = RoundedCornerShape(AppRadius.input),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.accent,
-                                contentColor = colors.onAccent
+                                containerColor = colors.badgeBg,
+                                contentColor = colors.badgeText
                             ),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
@@ -976,166 +989,174 @@ private fun StudentHomeContent(
             }
         } else if (examState.phase == ExamPhase.ACTIVE) {
             // Active Exam Mode Home view:
-            // - Any selected date inside the exam period uses the exact same layout as today's exam view:
-            //   large exam hero card(s) on top (or "No paper on this day"), followed by "Remaining papers (n)".
+            // - Any selected date inside the exam period shows that date's exam papers (or "No paper today"),
+            //   followed by "Remaining papers (n)".
             // - Any selected date after the last exam paper displays the normal class timetable for that weekday.
-            val effectiveDateKey = selectedExamDateKey ?: todayDateKey
-            val dateView = remember(examState, effectiveDateKey, nowMillis) {
-                ExamScheduleEngine.resolveDateView(
-                    state = examState,
-                    selectedDateKey = effectiveDateKey,
-                    nowMillis = nowMillis
-                )
-            }
-
-            when (dateView) {
-                is ExamDateViewContent.PostExamClassDay -> {
-                    val postExamHolidays = remember(holidays, student, resolvedClass, dateView.dateKey) {
-                        com.example.util.HolidayEngine.findHolidaysForStudentOnDate(
-                            holidays = holidays,
-                            student = student,
-                            classInfo = resolvedClass,
-                            dateKey = dateView.dateKey
-                        )
-                    }
-                    val dayLectures: List<Lecture> = remember(classTimetable, dateView.dayName, postExamHolidays) {
-                        if (postExamHolidays.isNotEmpty()) {
-                            emptyList()
-                        } else {
-                            classTimetable[dateView.dayName].orEmpty()
-                                .sortedBy { ScheduleClock.parseMinutes(it.start) }
-                        }
-                    }
-                    val dayHeroState = remember(dateView.dayName, dayLectures, classTimetable, nowMillis, dateView.isToday, postExamHolidays) {
-                        if (dateView.isToday && postExamHolidays.isEmpty()) {
-                            ScheduleClock.computeStudentHeroState(
-                                selectedDay = dateView.dayName,
-                                lecturesToday = dayLectures,
-                                timetableByDay = classTimetable,
-                                nowMillis = nowMillis
-                            )
-                        } else {
-                            com.example.util.StudentHeroState.Hidden
-                        }
-                    }
-
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("post_exam_class_home_list"),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(bottom = 28.dp)
-                    ) {
-                        if (postExamHolidays.isNotEmpty()) {
-                            item(key = "post_exam_holiday_${dateView.dateKey}") {
-                                HolidayDayCard(holidays = postExamHolidays)
-                            }
-                        } else {
-                            classDayScheduleItems(
-                                targetDay = dateView.dayName,
-                                dayLectures = dayLectures,
-                                dayIsToday = dateView.isToday,
-                                dayHeroState = dayHeroState,
-                                isAllDoneDismissed = isAllDoneDismissed,
-                                nowMillis = nowMillis,
-                                onDismissAllDone = { viewModel.dismissAllDoneForDate(todayDateKey) },
-                                mutedColor = colors.muted
-                            )
-                        }
-                    }
+            AnimatedContent(
+                targetState = effectiveDateKey,
+                transitionSpec = { homeDateContentTransitionSpec(reducedMotion) },
+                modifier = Modifier.fillMaxSize(),
+                label = "student_exam_day_transition"
+            ) { targetDateKey ->
+                val dateView = remember(examState, targetDateKey, nowMillis) {
+                    ExamScheduleEngine.resolveDateView(
+                        state = examState,
+                        selectedDateKey = targetDateKey,
+                        nowMillis = nowMillis
+                    )
                 }
 
-                is ExamDateViewContent.ExamDay -> {
-                    val dayNameForLectures = remember(dateView.dateKey) {
-                        ExamScheduleEngine.dayNameForDate(dateView.dateKey)
-                    }
-                    val examDayHolidays = remember(holidays, student, resolvedClass, dateView.dateKey) {
-                        com.example.util.HolidayEngine.findHolidaysForStudentOnDate(
-                            holidays = holidays,
-                            student = student,
-                            classInfo = resolvedClass,
-                            dateKey = dateView.dateKey
-                        )
-                    }
-                    val lecturesForExamDay = remember(classTimetable, dayNameForLectures, classesContinueDuringExams, examDayHolidays) {
-                        if (!classesContinueDuringExams || examDayHolidays.isNotEmpty()) {
-                            emptyList()
-                        } else {
-                            classTimetable[dayNameForLectures].orEmpty()
-                                .sortedBy { ScheduleClock.parseMinutes(it.start) }
+                when (dateView) {
+                    is ExamDateViewContent.PostExamClassDay -> {
+                        val postExamHolidays = remember(holidays, student, resolvedClass, dateView.dateKey) {
+                            com.example.util.HolidayEngine.findHolidaysForStudentOnDate(
+                                holidays = holidays,
+                                student = student,
+                                classInfo = resolvedClass,
+                                dateKey = dateView.dateKey
+                            )
+                        }
+                        val dayLectures: List<Lecture> = remember(classTimetable, dateView.dayName, postExamHolidays) {
+                            if (postExamHolidays.isNotEmpty()) {
+                                emptyList()
+                            } else {
+                                classTimetable[dateView.dayName].orEmpty()
+                                    .sortedBy { ScheduleClock.parseMinutes(it.start) }
+                            }
+                        }
+                        val dayHeroState = remember(dateView.dayName, dayLectures, classTimetable, nowMillis, dateView.isToday, postExamHolidays) {
+                            if (dateView.isToday && postExamHolidays.isEmpty()) {
+                                ScheduleClock.computeStudentHeroState(
+                                    selectedDay = dateView.dayName,
+                                    lecturesToday = dayLectures,
+                                    timetableByDay = classTimetable,
+                                    nowMillis = nowMillis
+                                )
+                            } else {
+                                com.example.util.StudentHeroState.Hidden
+                            }
+                        }
+
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("post_exam_class_home_list"),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 28.dp)
+                        ) {
+                            if (postExamHolidays.isNotEmpty()) {
+                                item(key = "post_exam_holiday_${dateView.dateKey}") {
+                                    HolidayDayCard(holidays = postExamHolidays)
+                                }
+                            } else {
+                                classDayScheduleItems(
+                                    targetDay = dateView.dayName,
+                                    dayLectures = dayLectures,
+                                    dayIsToday = dateView.isToday,
+                                    dayHeroState = dayHeroState,
+                                    isAllDoneDismissed = isAllDoneDismissed,
+                                    nowMillis = nowMillis,
+                                    onDismissAllDone = { viewModel.dismissAllDoneForDate(todayDateKey) },
+                                    mutedColor = colors.muted
+                                )
+                            }
                         }
                     }
 
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("exam_home_list"),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(bottom = 28.dp)
-                    ) {
-                        if (dateView.featuredPapers.isEmpty()) {
-                            item(key = "exam_no_paper_${dateView.dateKey}") {
-                                NoPaperOnDayCard(
-                                    dateLabel = ExamScheduleEngine.formatDateLabel(dateView.dateKey),
-                                    isToday = dateView.isToday,
-                                    onViewFullDateSheet = { showFullDateSheet = true }
-                                )
+                    is ExamDateViewContent.ExamDay -> {
+                        val dayNameForLectures = remember(dateView.dateKey) {
+                            ExamScheduleEngine.dayNameForDate(dateView.dateKey)
+                        }
+                        val examDayHolidays = remember(holidays, student, resolvedClass, dateView.dateKey) {
+                            com.example.util.HolidayEngine.findHolidaysForStudentOnDate(
+                                holidays = holidays,
+                                student = student,
+                                classInfo = resolvedClass,
+                                dateKey = dateView.dateKey
+                            )
+                        }
+                        val lecturesForExamDay = remember(classTimetable, dayNameForLectures, classesContinueDuringExams, examDayHolidays) {
+                            if (!classesContinueDuringExams || examDayHolidays.isNotEmpty()) {
+                                emptyList()
+                            } else {
+                                classTimetable[dayNameForLectures].orEmpty()
+                                    .sortedBy { ScheduleClock.parseMinutes(it.start) }
                             }
-                        } else {
-                            dateView.featuredPapers.forEachIndexed { idx, paperDisplay ->
-                                item(
-                                    key = "exam_featured_${dateView.dateKey}_${idx}_${paperDisplay.paper.start}_${paperDisplay.paper.code}"
-                                ) {
-                                    NextExamHeroCard(
-                                        paperDisplay = paperDisplay,
-                                        nowMillis = nowMillis,
-                                        onViewFullDateSheet = { showFullDateSheet = true },
-                                        showViewFullDateSheetFooter = (idx == dateView.featuredPapers.lastIndex)
+                        }
+
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("exam_home_list"),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 28.dp)
+                        ) {
+                            if (dateView.featuredPapers.isEmpty()) {
+                                item(key = "exam_no_paper_${dateView.dateKey}") {
+                                    NoPaperOnDayCard(
+                                        dateLabel = ExamScheduleEngine.formatDateLabel(dateView.dateKey),
+                                        isToday = dateView.isToday,
+                                        title = "No paper today",
+                                        nextPaper = dateView.remainingPapers.firstOrNull(),
+                                        onViewFullDateSheet = { showFullDateSheet = true }
                                     )
                                 }
-                            }
-                        }
-
-                        if (classesContinueDuringExams && lecturesForExamDay.isNotEmpty()) {
-                            item(key = "exam_day_lectures_header_${dateView.dateKey}") {
-                                Text(
-                                    text = if (dateView.isToday) "Today's lectures" else "Lectures on $dayNameForLectures",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.muted,
-                                    modifier = Modifier
-                                        .padding(start = 2.dp, top = 4.dp)
-                                        .testTag("exam_today_lectures_header")
-                                )
-                            }
-                            lecturesForExamDay.forEachIndexed { idx, lecture ->
-                                val isNow = dateView.isToday && ScheduleClock.isLectureRunningNow(
-                                    lecture.start,
-                                    lecture.end,
-                                    dayNameForLectures,
-                                    nowMillis
-                                )
-                                item(key = "exam_day_lec_${dateView.dateKey}_${idx}_${lecture.start}_${lecture.subject}") {
-                                    LectureCard(lecture = lecture, isHappeningNow = isNow)
+                            } else {
+                                dateView.featuredPapers.forEachIndexed { idx, paperDisplay ->
+                                    item(
+                                        key = "exam_featured_${dateView.dateKey}_${idx}_${paperDisplay.paper.start}_${paperDisplay.paper.code}"
+                                    ) {
+                                        NextExamHeroCard(
+                                            paperDisplay = paperDisplay,
+                                            nowMillis = nowMillis,
+                                            onViewFullDateSheet = { showFullDateSheet = true },
+                                            showViewFullDateSheetFooter = (idx == dateView.featuredPapers.lastIndex)
+                                        )
+                                    }
                                 }
                             }
-                        }
 
-                        if (dateView.remainingPapers.isNotEmpty()) {
-                            item(key = "exam_remaining_header_${dateView.dateKey}") {
-                                Text(
-                                    text = "Remaining papers (${dateView.remainingPapers.size})",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.muted,
-                                    modifier = Modifier
-                                        .padding(start = 2.dp, top = 4.dp)
-                                        .testTag("exam_remaining_papers_header")
-                                )
+                            if (classesContinueDuringExams && lecturesForExamDay.isNotEmpty()) {
+                                item(key = "exam_day_lectures_header_${dateView.dateKey}") {
+                                    Text(
+                                        text = if (dateView.isToday) "Today's lectures" else "Lectures on $dayNameForLectures",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.muted,
+                                        modifier = Modifier
+                                            .padding(start = 2.dp, top = 4.dp)
+                                            .testTag("exam_today_lectures_header")
+                                    )
+                                }
+                                lecturesForExamDay.forEachIndexed { idx, lecture ->
+                                    val isNow = dateView.isToday && ScheduleClock.isLectureRunningNow(
+                                        lecture.start,
+                                        lecture.end,
+                                        dayNameForLectures,
+                                        nowMillis
+                                    )
+                                    item(key = "exam_day_lec_${dateView.dateKey}_${idx}_${lecture.start}_${lecture.subject}") {
+                                        LectureCard(lecture = lecture, isHappeningNow = isNow)
+                                    }
+                                }
                             }
-                            dateView.remainingPapers.forEachIndexed { idx, paperDisplay ->
-                                item(
-                                    key = "remaining_paper_${dateView.dateKey}_${idx}_${paperDisplay.paper.date}_${paperDisplay.paper.start}_${paperDisplay.paper.code}"
-                                ) {
-                                    ExamPaperRowCard(paperDisplay = paperDisplay, showDateBadge = true)
+
+                            if (dateView.remainingPapers.isNotEmpty()) {
+                                item(key = "exam_remaining_header_${dateView.dateKey}") {
+                                    Text(
+                                        text = "Remaining papers (${dateView.remainingPapers.size})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.muted,
+                                        modifier = Modifier
+                                            .padding(start = 2.dp, top = 4.dp)
+                                            .testTag("exam_remaining_papers_header")
+                                    )
+                                }
+                                dateView.remainingPapers.forEachIndexed { idx, paperDisplay ->
+                                    item(
+                                        key = "remaining_paper_${dateView.dateKey}_${idx}_${paperDisplay.paper.date}_${paperDisplay.paper.start}_${paperDisplay.paper.code}"
+                                    ) {
+                                        ExamPaperRowCard(paperDisplay = paperDisplay, showDateBadge = true)
+                                    }
                                 }
                             }
                         }
@@ -1144,103 +1165,185 @@ private fun StudentHomeContent(
             }
         } else {
             AnimatedContent(
-                targetState = selectedDay,
-                transitionSpec = {
-                    if (reducedMotion) {
-                        fadeIn(tween(120)) togetherWith fadeOut(tween(100))
-                    } else {
-                        val initialIdx = days.indexOfFirst { it.equals(initialState, ignoreCase = true) }
-                        val targetIdx = days.indexOfFirst { it.equals(targetState, ignoreCase = true) }
-                        val direction = if (targetIdx >= initialIdx) 1 else -1
-                        (slideInHorizontally(
-                            animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
-                            initialOffsetX = { fullWidth -> (fullWidth * 0.16f).toInt() * direction }
-                        ) + fadeIn(
-                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                        )) togetherWith (slideOutHorizontally(
-                            animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
-                            targetOffsetX = { fullWidth -> -(fullWidth * 0.12f).toInt() * direction }
-                        ) + fadeOut(
-                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-                        )) using SizeTransform(clip = false)
-                    }
-                },
+                targetState = effectiveDateKey,
+                transitionSpec = { homeDateContentTransitionSpec(reducedMotion) },
                 modifier = Modifier.fillMaxSize(),
                 label = "student_home_day_transition"
-            ) { targetDay ->
-                val targetDateKey = remember(targetDay, nowMillis) {
-                    com.example.util.HolidayEngine.dateKeyForTeachingDayInActiveWeek(targetDay, nowMillis)
-                }
-                val activeHolidays = remember(holidays, student, resolvedClass, targetDateKey) {
-                    com.example.util.HolidayEngine.findHolidaysForStudentOnDate(
-                        holidays = holidays,
-                        student = student,
-                        classInfo = resolvedClass,
-                        dateKey = targetDateKey
+            ) { targetDateKey ->
+                val targetDay = remember(targetDateKey) { ExamScheduleEngine.dayNameForDate(targetDateKey) }
+                val displayMode = remember(
+                    targetDateKey,
+                    examState.firstExamDate,
+                    examState.lastExamDate,
+                    examState.allClassPapers,
+                    nowMillis
+                ) {
+                    ExamScheduleEngine.resolveDisplayDateMode(
+                        displayDateKey = targetDateKey,
+                        firstExamDate = examState.firstExamDate,
+                        lastExamDate = examState.lastExamDate,
+                        allPapers = examState.allClassPapers,
+                        nowMillis = nowMillis
                     )
                 }
-                val dayLectures: List<Lecture> = remember(classTimetable, targetDay, activeHolidays) {
-                    if (activeHolidays.isNotEmpty()) {
-                        emptyList()
-                    } else {
-                        classTimetable[targetDay].orEmpty().sortedBy { ScheduleClock.parseMinutes(it.start) }
-                    }
-                }
-                val dayIsToday = remember(targetDay, nowMillis) {
-                    ScheduleClock.isSelectedDayToday(targetDay, nowMillis)
-                }
-                val dayHeroState = remember(targetDay, dayLectures, classTimetable, nowMillis, activeHolidays) {
-                    if (activeHolidays.isNotEmpty()) {
-                        com.example.util.StudentHeroState.Hidden
-                    } else {
-                        ScheduleClock.computeStudentHeroState(
-                            selectedDay = targetDay,
-                            lecturesToday = dayLectures,
-                            timetableByDay = classTimetable,
-                            nowMillis = nowMillis
-                        )
-                    }
-                }
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 20.dp)
-                ) {
-                    // Countdown card (1 to 14 days before exams) — shown only when this class has exams
-                    if (examState.phase == ExamPhase.COUNTDOWN && examState.countdownLabel != null) {
-                        item(key = "exam_countdown_card") {
-                            ExamCountdownCard(
-                                countdownLabel = examState.countdownLabel,
-                                firstPaperDateLabel = examState.allClassPapers.firstOrNull()?.dateLabel,
-                                totalPapers = examState.allClassPapers.size,
-                                onClick = { showFullDateSheet = true }
+                when (displayMode) {
+                    is DisplayDateScheduleMode.ExamMode -> {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("displayed_date_exam_home_list"),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 20.dp)
+                        ) {
+                            if (examState.phase == ExamPhase.COUNTDOWN && examState.countdownLabel != null) {
+                                item(key = "exam_countdown_card") {
+                                    ExamCountdownCard(
+                                        countdownLabel = examState.countdownLabel,
+                                        firstPaperDateLabel = examState.allClassPapers.firstOrNull()?.dateLabel,
+                                        totalPapers = examState.allClassPapers.size,
+                                        onClick = { showFullDateSheet = true }
+                                    )
+                                }
+                            }
+
+                            if (displayMode.papersOnDate.isEmpty()) {
+                                item(key = "displayed_exam_no_paper_${displayMode.dateKey}") {
+                                    NoPaperOnDayCard(
+                                        dateLabel = ExamScheduleEngine.formatDateLabel(displayMode.dateKey),
+                                        isToday = displayMode.isToday,
+                                        title = "No paper today",
+                                        nextPaper = displayMode.nextPaper,
+                                        onViewFullDateSheet = { showFullDateSheet = true }
+                                    )
+                                }
+                            } else {
+                                displayMode.papersOnDate.forEachIndexed { idx, paperDisplay ->
+                                    item(
+                                        key = "displayed_exam_featured_${displayMode.dateKey}_${idx}_${paperDisplay.paper.start}_${paperDisplay.paper.code}"
+                                    ) {
+                                        NextExamHeroCard(
+                                            paperDisplay = paperDisplay,
+                                            nowMillis = nowMillis,
+                                            onViewFullDateSheet = { showFullDateSheet = true },
+                                            showViewFullDateSheetFooter = (idx == displayMode.papersOnDate.lastIndex)
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (displayMode.remainingPapers.isNotEmpty()) {
+                                item(key = "displayed_exam_remaining_header_${displayMode.dateKey}") {
+                                    Text(
+                                        text = "Remaining papers (${displayMode.remainingPapers.size})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.muted,
+                                        modifier = Modifier
+                                            .padding(start = 2.dp, top = 4.dp)
+                                            .testTag("exam_remaining_papers_header")
+                                    )
+                                }
+                                displayMode.remainingPapers.forEachIndexed { idx, paperDisplay ->
+                                    item(
+                                        key = "displayed_remaining_paper_${displayMode.dateKey}_${idx}_${paperDisplay.paper.date}_${paperDisplay.paper.start}_${paperDisplay.paper.code}"
+                                    ) {
+                                        ExamPaperRowCard(paperDisplay = paperDisplay, showDateBadge = true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    is DisplayDateScheduleMode.ClassMode -> {
+                        val activeHolidays = remember(holidays, student, resolvedClass, targetDateKey) {
+                            com.example.util.HolidayEngine.findHolidaysForStudentOnDate(
+                                holidays = holidays,
+                                student = student,
+                                classInfo = resolvedClass,
+                                dateKey = targetDateKey
                             )
                         }
-                    }
-
-                    // Weekend bridge right after the last exam paper: "Classes resume Monday, [date]"
-                    if (examState.phase == ExamPhase.NORMAL && !examState.classesResumeLabel.isNullOrBlank()) {
-                        item(key = "classes_resume_banner") {
-                            ClassesResumeBannerCard(label = examState.classesResumeLabel)
+                        val dayLectures: List<Lecture> = remember(classTimetable, targetDay, activeHolidays) {
+                            if (activeHolidays.isNotEmpty()) {
+                                emptyList()
+                            } else {
+                                classTimetable[targetDay].orEmpty().sortedBy { ScheduleClock.parseMinutes(it.start) }
+                            }
                         }
-                    }
-
-                    if (activeHolidays.isNotEmpty()) {
-                        item(key = "holiday_day_card_$targetDateKey") {
-                            HolidayDayCard(holidays = activeHolidays)
+                        val dayIsToday = displayMode.isToday
+                        val dayHeroState = remember(
+                            targetDay,
+                            dayLectures,
+                            classTimetable,
+                            nowMillis,
+                            activeHolidays,
+                            dayIsToday,
+                            examState.firstExamDate,
+                            examState.lastExamDate,
+                            examState.allClassPapers
+                        ) {
+                            if (!dayIsToday || activeHolidays.isNotEmpty()) {
+                                com.example.util.StudentHeroState.Hidden
+                            } else {
+                                ScheduleClock.computeStudentHeroState(
+                                    selectedDay = targetDay,
+                                    lecturesToday = dayLectures,
+                                    timetableByDay = classTimetable,
+                                    nowMillis = nowMillis,
+                                    firstExamDate = examState.firstExamDate,
+                                    lastExamDate = examState.lastExamDate,
+                                    allExamPapers = examState.allClassPapers
+                                )
+                            }
                         }
-                    } else {
-                        classDayScheduleItems(
-                            targetDay = targetDay,
-                            dayLectures = dayLectures,
-                            dayIsToday = dayIsToday,
-                            dayHeroState = dayHeroState,
-                            isAllDoneDismissed = isAllDoneDismissed,
-                            nowMillis = nowMillis,
-                            onDismissAllDone = { viewModel.dismissAllDoneForDate(todayDateKey) },
-                            mutedColor = colors.muted
-                        )
+
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 20.dp)
+                        ) {
+                            // Countdown card (1 to 14 days before exams) — shown only when this class has exams
+                            if (examState.phase == ExamPhase.COUNTDOWN && examState.countdownLabel != null) {
+                                item(key = "exam_countdown_card") {
+                                    ExamCountdownCard(
+                                        countdownLabel = examState.countdownLabel,
+                                        firstPaperDateLabel = examState.allClassPapers.firstOrNull()?.dateLabel,
+                                        totalPapers = examState.allClassPapers.size,
+                                        onClick = { showFullDateSheet = true }
+                                    )
+                                }
+                            }
+
+                            // Weekend bridge right after the last exam paper: "Classes resume Monday, [date]"
+                            if (examState.phase == ExamPhase.NORMAL && !examState.classesResumeLabel.isNullOrBlank()) {
+                                item(key = "classes_resume_banner") {
+                                    ClassesResumeBannerCard(label = examState.classesResumeLabel)
+                                }
+                            }
+
+                            if (activeHolidays.isNotEmpty()) {
+                                item(key = "holiday_day_card_$targetDateKey") {
+                                    HolidayDayCard(holidays = activeHolidays)
+                                }
+                            } else {
+                                classDayScheduleItems(
+                                    targetDay = targetDay,
+                                    dayLectures = dayLectures,
+                                    dayIsToday = dayIsToday,
+                                    dayHeroState = dayHeroState,
+                                    isAllDoneDismissed = isAllDoneDismissed,
+                                    nowMillis = nowMillis,
+                                    onDismissAllDone = { viewModel.dismissAllDoneForDate(todayDateKey) },
+                                    mutedColor = colors.muted,
+                                    nextUpcomingExamPaper = if (dayLectures.isEmpty() && dayIsToday && displayMode.examStartsNext) {
+                                        displayMode.nextUpcomingExamPaper
+                                    } else {
+                                        null
+                                    },
+                                    onViewFullDateSheet = { showFullDateSheet = true }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1264,7 +1367,9 @@ private fun LazyListScope.classDayScheduleItems(
     isAllDoneDismissed: Boolean,
     nowMillis: Long,
     onDismissAllDone: () -> Unit,
-    mutedColor: androidx.compose.ui.graphics.Color
+    mutedColor: androidx.compose.ui.graphics.Color,
+    nextUpcomingExamPaper: ExamPaperDisplay? = null,
+    onViewFullDateSheet: () -> Unit = {}
 ) {
     val count = dayLectures.size
     val dayWord = if (dayIsToday) "today" else "on $targetDay"
@@ -1277,7 +1382,9 @@ private fun LazyListScope.classDayScheduleItems(
     }
 
     // Live hero card (ONLY for today, dismissible when All done)
-    val showHeroCard = dayIsToday && !(dayHeroState is com.example.util.StudentHeroState.AllDone && isAllDoneDismissed)
+    val showHeroCard = dayIsToday &&
+        !(dayLectures.isEmpty() && nextUpcomingExamPaper != null) &&
+        !(dayHeroState is com.example.util.StudentHeroState.AllDone && isAllDoneDismissed)
     if (showHeroCard) {
         item(key = "hero_card_$targetDay") {
             HeroLectureCard(
@@ -1301,7 +1408,20 @@ private fun LazyListScope.classDayScheduleItems(
 
     if (dayLectures.isEmpty()) {
         item(key = "empty_day_$targetDay") {
-            EmptyDayCard(dayName = targetDay)
+            EmptyDayCard(
+                dayName = targetDay,
+                titleOverride = if (dayIsToday) "No classes today" else null,
+                subtitleOverride = if (nextUpcomingExamPaper != null) "First upcoming exam below" else null
+            )
+        }
+        if (nextUpcomingExamPaper != null) {
+            item(key = "empty_day_next_exam_${nextUpcomingExamPaper.paper.date}_${nextUpcomingExamPaper.paper.code}") {
+                NextExamHeroCard(
+                    paperDisplay = nextUpcomingExamPaper,
+                    nowMillis = nowMillis,
+                    onViewFullDateSheet = onViewFullDateSheet
+                )
+            }
         }
     } else {
         var prayerShown = false
@@ -1439,7 +1559,7 @@ fun AppBottomNavBar(
                             Icon(
                                 imageVector = icon,
                                 contentDescription = label,
-                                tint = if (isSelected) colors.text else colors.muted.copy(alpha = 0.7f),
+                                tint = if (isSelected) colors.text else colors.navInactive,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -1450,7 +1570,7 @@ fun AppBottomNavBar(
                                 fontSize = 11.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             ),
-                            color = if (isSelected) colors.text else colors.muted.copy(alpha = 0.7f),
+                            color = if (isSelected) colors.text else colors.navInactive,
                             maxLines = 1
                         )
                     }

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -21,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.AppRadius
 import com.example.ui.theme.AppTheme
+import com.example.util.ExamScheduleEngine
 import com.example.util.FormatUtils
 import com.example.util.LocalIs24HourFormat
 import com.example.util.ScheduleClock
@@ -48,13 +51,14 @@ fun HeroLectureCard(
     if (state is StudentHeroState.Hidden) return
     val colors = AppTheme.colors
     val is24Hour = LocalIs24HourFormat.current
-    val fg = colors.onInverseSurface
-    val fgMuted = colors.onInverseSurface.copy(alpha = 0.70f)
-    val fgAccent = colors.inverseAccent
+    val fg = colors.heroText
+    val fgMuted = colors.heroMuted
+    val fgAccent = colors.heroAccent
 
     Surface(
         shape = RoundedCornerShape(AppRadius.card),
-        color = colors.inverseSurface,
+        color = colors.heroBg,
+        border = if (colors.heroBorder != Color.Transparent) BorderStroke(1.dp, colors.heroBorder) else null,
         modifier = modifier
             .fillMaxWidth()
             .testTag("hero_lecture_card")
@@ -161,22 +165,44 @@ fun HeroLectureCard(
                         modifier = Modifier.padding(end = if (onDismissAllDone != null) 32.dp else 0.dp)
                     )
                     Spacer(modifier = Modifier.height(4.dp))
+                    val nextExam = state.nextExamPaper
                     val nextLec = state.firstNextLecture
                     val nextDay = state.nextDayName
-                    if (nextLec != null && nextDay != null) {
-                        Text(
-                            text = "Next on $nextDay: ${nextLec.subject} at ${FormatUtils.formatDisplayTime(nextLec.start, is24Hour)}, ${formatHeroRoom(nextLec.room)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = fgMuted,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    } else {
-                        Text(
-                            text = "No upcoming lectures on the schedule.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = fgMuted
-                        )
+                    when {
+                        nextExam != null -> {
+                            Text(
+                                text = "Next exam (${nextExam.dateLabel}): ${nextExam.paper.title} at ${FormatUtils.formatDisplayTime(nextExam.paper.start, is24Hour)}, ${formatHeroRoom(nextExam.room)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = fgMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        !state.examStartsNextDate.isNullOrBlank() -> {
+                            Text(
+                                text = "Exams start ${ExamScheduleEngine.formatDateLabel(state.examStartsNextDate)}.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = fgMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        nextLec != null && nextDay != null -> {
+                            Text(
+                                text = "Next on $nextDay: ${nextLec.subject} at ${FormatUtils.formatDisplayTime(nextLec.start, is24Hour)}, ${formatHeroRoom(nextLec.room)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = fgMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = "No upcoming lectures on the schedule.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = fgMuted
+                            )
+                        }
                     }
                 }
 
@@ -211,13 +237,14 @@ fun TeacherHeroLectureCard(
     if (state is TeacherHeroState.Hidden) return
     val colors = AppTheme.colors
     val is24Hour = LocalIs24HourFormat.current
-    val fg = colors.onInverseSurface
-    val fgMuted = colors.onInverseSurface.copy(alpha = 0.70f)
-    val fgAccent = colors.inverseAccent
+    val fg = colors.heroText
+    val fgMuted = colors.heroMuted
+    val fgAccent = colors.heroAccent
 
     Surface(
         shape = RoundedCornerShape(AppRadius.card),
-        color = colors.inverseSurface,
+        color = colors.heroBg,
+        border = if (colors.heroBorder != Color.Transparent) BorderStroke(1.dp, colors.heroBorder) else null,
         modifier = modifier
             .fillMaxWidth()
             .testTag("teacher_hero_lecture_card")
@@ -324,22 +351,44 @@ fun TeacherHeroLectureCard(
                         modifier = Modifier.padding(end = if (onDismissAllDone != null) 32.dp else 0.dp)
                     )
                     Spacer(modifier = Modifier.height(4.dp))
+                    val nextExam = state.nextExamPaper
                     val nextLec = state.firstNextLecture
                     val nextDay = state.nextDayName
-                    if (nextLec != null && nextDay != null) {
-                        Text(
-                            text = "Next on $nextDay: ${nextLec.subject} at ${FormatUtils.formatDisplayTime(nextLec.start, is24Hour)}, ${formatHeroRoom(nextLec.room)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = fgMuted,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    } else {
-                        Text(
-                            text = "No upcoming lectures on your schedule.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = fgMuted
-                        )
+                    when {
+                        nextExam != null -> {
+                            Text(
+                                text = "Next exam (${nextExam.dateLabel}): ${nextExam.paper.title} at ${FormatUtils.formatDisplayTime(nextExam.paper.start, is24Hour)}, ${formatHeroRoom(nextExam.room)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = fgMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        !state.examStartsNextDate.isNullOrBlank() -> {
+                            Text(
+                                text = "Exams start ${ExamScheduleEngine.formatDateLabel(state.examStartsNextDate)}.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = fgMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        nextLec != null && nextDay != null -> {
+                            Text(
+                                text = "Next on $nextDay: ${nextLec.subject} at ${FormatUtils.formatDisplayTime(nextLec.start, is24Hour)}, ${formatHeroRoom(nextLec.room)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = fgMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = "No upcoming lectures on your schedule.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = fgMuted
+                            )
+                        }
                     }
                 }
 
@@ -374,14 +423,14 @@ private fun ThinProgressBar(progress: Float) {
             .fillMaxWidth()
             .height(4.dp)
             .clip(RoundedCornerShape(100.dp))
-            .background(colors.onInverseSurface.copy(alpha = 0.25f))
+            .background(colors.heroProgressTrack)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(clamped)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(100.dp))
-                .background(colors.inverseAccent)
+                .background(colors.heroAccent)
         )
     }
 }

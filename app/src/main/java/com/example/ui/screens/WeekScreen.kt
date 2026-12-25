@@ -637,7 +637,7 @@ internal fun WeekScheduleShell(
                             }
                         },
                         shape = RoundedCornerShape(AppRadius.chip),
-                        color = colors.accent,
+                        color = colors.badgeBg,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("week_today_jump_chip")
@@ -648,7 +648,7 @@ internal fun WeekScheduleShell(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
-                            color = colors.onAccent,
+                            color = colors.badgeText,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                         )
                     }
@@ -1011,7 +1011,7 @@ private fun SearchAndPeriodRow(
                             Icon(
                                 imageVector = Icons.Outlined.Check,
                                 contentDescription = "Selected",
-                                tint = colors.text,
+                                tint = colors.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1038,7 +1038,7 @@ private fun SearchAndPeriodRow(
                             Icon(
                                 imageVector = Icons.Outlined.Check,
                                 contentDescription = "Selected",
-                                tint = colors.text,
+                                tint = colors.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1174,7 +1174,11 @@ internal fun WeekModeSegmentedControl(
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = colors.segmentActive,
-                border = BorderStroke(1.dp, colors.line),
+                border = if (colors.segmentActiveBorder != Color.Transparent) {
+                    BorderStroke(1.dp, colors.segmentActiveBorder)
+                } else {
+                    null
+                },
                 modifier = Modifier
                     .width(tabWidthDp)
                     .fillMaxHeight()
@@ -1245,7 +1249,7 @@ private fun SegmentedTabLabel(
                 fontSize = 14.sp,
                 fontWeight = if (clamped >= 0.5f) FontWeight.SemiBold else FontWeight.Medium
             ),
-            color = lerp(colors.muted, colors.text, clamped)
+            color = lerp(colors.muted, colors.segmentActiveText, clamped)
         )
     }
 }
@@ -1419,7 +1423,7 @@ private fun WeekListDayStickyHeader(
             if (dayHeader.isToday) {
                 Surface(
                     shape = RoundedCornerShape(AppRadius.chip),
-                    color = colors.accent,
+                    color = colors.badgeBg,
                     modifier = Modifier.testTag("week_today_pill")
                 ) {
                     Text(
@@ -1428,7 +1432,7 @@ private fun WeekListDayStickyHeader(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = colors.onAccent,
+                        color = colors.badgeText,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
@@ -1675,7 +1679,7 @@ internal fun WeekListLectureRow(
             if (isNow) {
                 Surface(
                     shape = RoundedCornerShape(AppRadius.chip),
-                    color = colors.accent,
+                    color = colors.badgeBg,
                     modifier = Modifier.testTag("week_lecture_now_tag")
                 ) {
                     Text(
@@ -1684,7 +1688,7 @@ internal fun WeekListLectureRow(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = colors.onAccent,
+                        color = colors.badgeText,
                         maxLines = 1,
                         softWrap = false,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)

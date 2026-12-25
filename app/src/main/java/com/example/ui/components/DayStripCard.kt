@@ -1,20 +1,25 @@
 package com.example.ui.components
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -26,15 +31,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -44,17 +54,221 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.ExamDayStripItem
 import com.example.ui.theme.AppRadius
 import com.example.ui.theme.AppTheme
 import com.example.util.ScheduleClock
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private val SmoothDecelerateEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 /**
- * Slim Mon-Fri day strip with real Asia/Karachi dates, a smoothly sliding selected pill,
- * volume-preserving squash-and-stretch feedback on all day/date buttons, and a subtle Today marker.
+ * Shared smooth directional transition for Home schedule content when changing dates
+ * via the top date strip (used across both normal and exam modes for students and teachers).
+ */
+fun AnimatedContentTransitionScope<String>.homeDateContentTransitionSpec(
+    reducedMotion: Boolean
+): ContentTransform {
+    if (reducedMotion) {
+        return fadeIn(tween(120)) togetherWith fadeOut(tween(100))
+    }
+    val direction = if (targetState >= initialState) 1 else -1
+    return (slideInHorizontally(
+        animationSpec = tween(durationMillis = 280, easing = SmoothDecelerateEasing),
+        initialOffsetX = { fullWidth -> (fullWidth * 0.08f).toInt() * direction }
+    ) + fadeIn(
+        animationSpec = tween(durationMillis = 240, easing = SmoothDecelerateEasing)
+    )) togetherWith (slideOutHorizontally(
+        animationSpec = tween(durationMillis = 200, easing = SmoothDecelerateEasing),
+        targetOffsetX = { fullWidth -> -(fullWidth * 0.06f).toInt() * direction }
+    ) + fadeOut(
+        animationSpec = tween(durationMillis = 150, easing = FastOutLinearInEasing)
+    )) using SizeTransform(clip = false)
+}
+
+/**
+ * Fixed single-week date selector used on the Home screen across both normal lecture days
+ * and the exam period. Never scrolls horizontally; renders one fixed row with a GPU-gliding
+ * active pill, drag-to-scrub support, smooth pill-synchronized text transitions, real
+ * Asia/Karachi dates, and Today outline.
+ */
+@Composable
+fun HomeDateStripCard(
+    items: List<ExamDayStripItem>,
+    selectedDateKey: String,
+    onDateSelected: (ExamDayStripItem) -> Unit,
+    hasActiveSelection: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    if (items.isEmpty()) return
+    val colors = AppTheme.colors
+    val reducedMotion = AppTheme.reducedMotion
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val showHolidayRow = remember(items) { items.any { it.isHoliday } }
+
+    val selectedIndex = remember(items, selectedDateKey) {
+        items.indexOfFirst { it.dateKey == selectedDateKey }.coerceAtLeast(0)
+    }
+
+    val pillIndex = remember { Animatable(selectedIndex.toFloat()) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    val currentItems by rememberUpdatedState(items)
+    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
+    val currentOnDateSelected by rememberUpdatedState(onDateSelected)
+
+    LaunchedEffect(selectedIndex, items.size, reducedMotion) {
+        val clampedTarget = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)).toFloat()
+        if (!isDragging) {
+            if (reducedMotion) {
+                pillIndex.snapTo(clampedTarget)
+            } else {
+                pillIndex.animateTo(
+                    targetValue = clampedTarget,
+                    animationSpec = spring(
+                        dampingRatio = 0.88f,
+                        stiffness = 400f
+                    )
+                )
+            }
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(AppRadius.card),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.line),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("home_day_strip")
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .pointerInput(items.size, reducedMotion) {
+                    val count = items.size.coerceAtLeast(1)
+                    if (count <= 1) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            isDragging = true
+                        },
+                        onDragEnd = {
+                            isDragging = false
+                            val list = currentItems
+                            val targetIdx = pillIndex.value.roundToInt().coerceIn(0, (list.size - 1).coerceAtLeast(0))
+                            if (targetIdx != currentSelectedIndex && targetIdx in list.indices) {
+                                if (!reducedMotion) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                currentOnDateSelected(list[targetIdx])
+                            }
+                            scope.launch {
+                                if (reducedMotion) {
+                                    pillIndex.snapTo(targetIdx.toFloat())
+                                } else {
+                                    pillIndex.animateTo(
+                                        targetValue = targetIdx.toFloat(),
+                                        animationSpec = spring(
+                                            dampingRatio = 0.88f,
+                                            stiffness = 400f
+                                        )
+                                    )
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            val target = currentSelectedIndex.toFloat()
+                            scope.launch {
+                                if (reducedMotion) {
+                                    pillIndex.snapTo(target)
+                                } else {
+                                    pillIndex.animateTo(
+                                        targetValue = target,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.88f,
+                                            stiffness = 400f
+                                        )
+                                    )
+                                }
+                            }
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            val slotPx = (size.width.toFloat() / count).coerceAtLeast(1f)
+                            val next = (pillIndex.value + dragAmount / slotPx)
+                                .coerceIn(0f, (count - 1).toFloat())
+                            scope.launch {
+                                pillIndex.snapTo(next)
+                            }
+                        }
+                    )
+                }
+        ) {
+            val count = items.size.coerceAtLeast(1)
+            val slotWidth = maxWidth / count
+            val slotWidthPx = with(density) { slotWidth.toPx() }
+            val slotHeight = if (showHolidayRow) 60.dp else 56.dp
+
+            if (hasActiveSelection) {
+                Box(
+                    modifier = Modifier
+                        .width(slotWidth)
+                        .height(slotHeight)
+                        .graphicsLayer {
+                            val maxIndex = (count - 1).coerceAtLeast(0).toFloat()
+                            translationX = pillIndex.value.coerceIn(0f, maxIndex) * slotWidthPx
+                        }
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.primary)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { index, item ->
+                    val isSelected = hasActiveSelection && index == selectedIndex
+                    DayStripSlotButton(
+                        index = index,
+                        dayName = item.dayName,
+                        shortName = item.shortDayName,
+                        dateNumber = item.dayOfMonth,
+                        isToday = item.isToday,
+                        isSelected = isSelected,
+                        hasActiveSelection = hasActiveSelection,
+                        pillIndexProvider = { pillIndex.value },
+                        isHoliday = item.isHoliday,
+                        showHolidayRow = showHolidayRow,
+                        compactLabel = count >= 7,
+                        reducedMotion = reducedMotion,
+                        onClick = {
+                            if (!reducedMotion) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onDateSelected(item)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Legacy day-name wrapper delegating directly to [HomeDateStripCard] so every day strip
+ * shares the exact same fixed-row layout, size, and animation.
  */
 @Composable
 fun DayStripCard(
@@ -64,14 +278,11 @@ fun DayStripCard(
     hasLecturesByDay: Map<String, Boolean>,
     nowMillis: Long = System.currentTimeMillis(),
     holidayDays: Set<String> = emptySet(),
+    hasActiveSelection: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val colors = AppTheme.colors
-    val reducedMotion = AppTheme.reducedMotion
-    val haptics = LocalHapticFeedback.current
     val todayDayName = remember(nowMillis) { ScheduleClock.getKarachiActualDayName(nowMillis) }
-
-    val dayDates = remember(daysList, nowMillis) {
+    val items = remember(daysList, nowMillis, holidayDays, todayDayName) {
         val cal = ScheduleClock.getKarachiCalendar(nowMillis)
         val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
         val daysOffsetToMonday = when (dayOfWeek) {
@@ -85,6 +296,8 @@ fun DayStripCard(
             else -> 0
         }
         cal.add(Calendar.DAY_OF_YEAR, daysOffsetToMonday)
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = ScheduleClock.KARACHI_TZ }
+        val monthShortFmt = SimpleDateFormat("MMM", Locale.US).apply { timeZone = ScheduleClock.KARACHI_TZ }
 
         daysList.map { dayName ->
             val dayCal = cal.clone() as Calendar
@@ -99,333 +312,94 @@ fun DayStripCard(
                 else -> 0
             }
             dayCal.add(Calendar.DAY_OF_YEAR, offsetFromMonday)
-            val dateNumber = dayCal.get(Calendar.DAY_OF_MONTH)
-            val isToday = dayName.equals(todayDayName, ignoreCase = true)
-            Pair(dateNumber, isToday)
-        }
-    }
-
-    val selectedIndex = remember(daysList, selectedDay) {
-        daysList.indexOfFirst { it.equals(selectedDay, ignoreCase = true) }.coerceAtLeast(0)
-    }
-
-    // Track pill squash-and-stretch when switching days or re-tapping the selected day
-    var previousSelectedIndex by remember { mutableIntStateOf(selectedIndex) }
-    var pillPulseTrigger by remember { mutableIntStateOf(0) }
-    var lastJumpDistance by remember { mutableIntStateOf(0) }
-    var selectedSlotPressed by remember { mutableIntStateOf(-1) }
-
-    val pillScaleX = remember { Animatable(1f) }
-    val pillScaleY = remember { Animatable(1f) }
-
-    LaunchedEffect(selectedIndex, pillPulseTrigger) {
-        val distance = abs(selectedIndex - previousSelectedIndex)
-        val effectiveDistance = if (distance > 0) distance else lastJumpDistance
-        val isInitialComposition = distance == 0 && pillPulseTrigger == 0
-        previousSelectedIndex = selectedIndex
-
-        if (isInitialComposition) return@LaunchedEffect
-
-        if (reducedMotion) {
-            pillScaleX.snapTo(1f)
-            pillScaleY.snapTo(1f)
-            return@LaunchedEffect
-        }
-
-        if (effectiveDistance > 0) {
-            // Horizontal travel: stretch wide along travel axis, squash on landing, then springy stretch & settle
-            val travelStretchX = (1.18f + (effectiveDistance - 1).coerceAtMost(3) * 0.04f)
-            val travelSquashY = (0.85f - (effectiveDistance - 1).coerceAtMost(3) * 0.02f)
-
-            val jobX = launch {
-                pillScaleX.animateTo(
-                    targetValue = 1f,
-                    animationSpec = keyframes {
-                        durationMillis = 440
-                        1.0f at 0
-                        travelStretchX at 110 using FastOutSlowInEasing
-                        0.87f at 225 using FastOutSlowInEasing
-                        1.06f at 320 using LinearOutSlowInEasing
-                        0.98f at 385 using LinearOutSlowInEasing
-                        1.0f at 440
-                    }
-                )
-            }
-            val jobY = launch {
-                pillScaleY.animateTo(
-                    targetValue = 1f,
-                    animationSpec = keyframes {
-                        durationMillis = 440
-                        1.0f at 0
-                        travelSquashY at 110 using FastOutSlowInEasing
-                        1.15f at 225 using FastOutSlowInEasing
-                        0.94f at 320 using LinearOutSlowInEasing
-                        1.02f at 385 using LinearOutSlowInEasing
-                        1.0f at 440
-                    }
-                )
-            }
-            jobX.join()
-            jobY.join()
-            lastJumpDistance = 0
-        } else {
-            // Same-day tap: crisp vertical squash -> rebound stretch -> settle
-            val jobX = launch {
-                pillScaleX.animateTo(
-                    targetValue = 1f,
-                    animationSpec = keyframes {
-                        durationMillis = 400
-                        1.0f at 0
-                        1.18f at 75 using FastOutSlowInEasing
-                        0.88f at 175 using FastOutSlowInEasing
-                        1.06f at 265 using LinearOutSlowInEasing
-                        0.98f at 335 using LinearOutSlowInEasing
-                        1.0f at 400
-                    }
-                )
-            }
-            val jobY = launch {
-                pillScaleY.animateTo(
-                    targetValue = 1f,
-                    animationSpec = keyframes {
-                        durationMillis = 400
-                        1.0f at 0
-                        0.84f at 75 using FastOutSlowInEasing
-                        1.14f at 175 using FastOutSlowInEasing
-                        0.94f at 265 using LinearOutSlowInEasing
-                        1.02f at 335 using LinearOutSlowInEasing
-                        1.0f at 400
-                    }
-                )
-            }
-            jobX.join()
-            jobY.join()
-        }
-    }
-
-    val isActivePillPressed = selectedSlotPressed == selectedIndex
-    val activePillPressScaleX by animateFloatAsState(
-        targetValue = if (!reducedMotion && isActivePillPressed) 1.12f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow),
-        label = "active_pill_press_scale_x"
-    )
-    val activePillPressScaleY by animateFloatAsState(
-        targetValue = if (!reducedMotion && isActivePillPressed) 0.88f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow),
-        label = "active_pill_press_scale_y"
-    )
-
-    Surface(
-        shape = RoundedCornerShape(AppRadius.card),
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.line),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp)
-        ) {
-            val count = daysList.size.coerceAtLeast(1)
-            val slotWidth = maxWidth / count
-            val pillOffsetX by animateDpAsState(
-                targetValue = slotWidth * selectedIndex,
-                animationSpec = if (reducedMotion) {
-                    tween(durationMillis = 0)
-                } else {
-                    spring(
-                        dampingRatio = 0.72f,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                },
-                label = "day_strip_pill_offset"
+            ExamDayStripItem(
+                dateKey = dateFmt.format(dayCal.time),
+                dayName = dayName,
+                shortDayName = dayName.take(3),
+                dayOfMonth = dayCal.get(Calendar.DAY_OF_MONTH),
+                monthShort = monthShortFmt.format(dayCal.time),
+                isToday = dayName.equals(todayDayName, ignoreCase = true),
+                hasExam = false,
+                showMonthBadge = false,
+                isPostExamClassDay = false,
+                isHoliday = holidayDays.any { it.equals(dayName, ignoreCase = true) }
             )
-
-            // Smoothly sliding active pill with volume-preserving squash-and-stretch
-            val slotHeight = if (holidayDays.isNotEmpty()) 60.dp else 56.dp
-            Box(
-                modifier = Modifier
-                    .offset(x = pillOffsetX)
-                    .width(slotWidth)
-                    .height(slotHeight)
-                    .graphicsLayer {
-                        scaleX = pillScaleX.value * activePillPressScaleX
-                        scaleY = pillScaleY.value * activePillPressScaleY
-                    }
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.primary)
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                daysList.forEachIndexed { index, dayName ->
-                    val isSelected = index == selectedIndex
-                    val shortName = dayName.take(3)
-                    val (dateNumber, isToday) = dayDates.getOrElse(index) { Pair(1, false) }
-                    val isHoliday = holidayDays.any { it.equals(dayName, ignoreCase = true) }
-
-                    DayStripSlotButton(
-                        dayName = dayName,
-                        shortName = shortName,
-                        dateNumber = dateNumber,
-                        isToday = isToday,
-                        isSelected = isSelected,
-                        isHoliday = isHoliday,
-                        showHolidayRow = holidayDays.isNotEmpty(),
-                        reducedMotion = reducedMotion,
-                        onPressedChange = { pressed ->
-                            if (pressed) {
-                                selectedSlotPressed = index
-                            } else if (selectedSlotPressed == index) {
-                                selectedSlotPressed = -1
-                            }
-                        },
-                        onClick = {
-                            if (!reducedMotion) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                            lastJumpDistance = abs(index - selectedIndex)
-                            pillPulseTrigger++
-                            onDaySelected(dayName)
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
         }
     }
+    val selectedDateKey = remember(items, selectedDay) {
+        items.firstOrNull { it.dayName.equals(selectedDay, ignoreCase = true) }?.dateKey
+            ?: items.firstOrNull()?.dateKey.orEmpty()
+    }
+
+    HomeDateStripCard(
+        items = items,
+        selectedDateKey = selectedDateKey,
+        onDateSelected = { onDaySelected(it.dayName) },
+        hasActiveSelection = hasActiveSelection,
+        modifier = modifier
+    )
 }
 
 @Composable
 private fun DayStripSlotButton(
+    index: Int,
     dayName: String,
     shortName: String,
     dateNumber: Int,
     isToday: Boolean,
     isSelected: Boolean,
+    hasActiveSelection: Boolean,
+    pillIndexProvider: () -> Float,
     isHoliday: Boolean = false,
     showHolidayRow: Boolean = false,
+    compactLabel: Boolean = false,
     reducedMotion: Boolean,
-    onPressedChange: (Boolean) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-
-    LaunchedEffect(isPressed) {
-        onPressedChange(isPressed)
-    }
-
-    // Press-down elastic squash (wide & compressed)
-    val pressScaleX by animateFloatAsState(
-        targetValue = if (!reducedMotion && isPressed) 1.13f else 1f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow),
-        label = "day_slot_press_scale_x_$dayName"
-    )
-    val pressScaleY by animateFloatAsState(
-        targetValue = if (!reducedMotion && isPressed) 0.87f else 1f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow),
-        label = "day_slot_press_scale_y_$dayName"
-    )
-
-    // Tap & selection rebound squash-and-stretch
-    var tapBounceTrigger by remember { mutableIntStateOf(0) }
-    val bounceScaleX = remember { Animatable(1f) }
-    val bounceScaleY = remember { Animatable(1f) }
-
-    LaunchedEffect(tapBounceTrigger) {
-        if (tapBounceTrigger == 0) return@LaunchedEffect
-        if (reducedMotion) {
-            bounceScaleX.snapTo(1f)
-            bounceScaleY.snapTo(1f)
-            return@LaunchedEffect
-        }
-
-        val jobX = launch {
-            bounceScaleX.animateTo(
-                targetValue = 1f,
-                animationSpec = keyframes {
-                    durationMillis = 420
-                    1.0f at 0
-                    1.18f at 75 using FastOutSlowInEasing
-                    0.87f at 180 using FastOutSlowInEasing
-                    1.07f at 275 using LinearOutSlowInEasing
-                    0.98f at 350 using LinearOutSlowInEasing
-                    1.0f at 420
-                }
-            )
-        }
-        val jobY = launch {
-            bounceScaleY.animateTo(
-                targetValue = 1f,
-                animationSpec = keyframes {
-                    durationMillis = 420
-                    1.0f at 0
-                    0.84f at 75 using FastOutSlowInEasing
-                    1.16f at 180 using FastOutSlowInEasing
-                    0.93f at 275 using LinearOutSlowInEasing
-                    1.02f at 350 using LinearOutSlowInEasing
-                    1.0f at 420
-                }
-            )
-        }
-        jobX.join()
-        jobY.join()
-    }
-
-    val colorAnimSpec = if (reducedMotion) {
-        tween<Color>(durationMillis = 0)
+    val activeFraction = if (hasActiveSelection) {
+        (1f - abs(pillIndexProvider() - index)).coerceIn(0f, 1f)
     } else {
-        tween<Color>(durationMillis = 200)
+        0f
     }
 
-    val dayLabelColor by animateColorAsState(
-        targetValue = when {
-            isSelected -> colors.onPrimary
-            isToday -> colors.accentText
-            else -> colors.muted
-        },
-        animationSpec = colorAnimSpec,
-        label = "day_label_color_$dayName"
-    )
-    val dateNumberColor by animateColorAsState(
-        targetValue = when {
-            isSelected -> colors.onPrimary
-            isToday -> colors.accentText
-            else -> colors.text
-        },
-        animationSpec = colorAnimSpec,
-        label = "date_number_color_$dayName"
-    )
-    val todayBorderColor by animateColorAsState(
-        targetValue = if (isToday && !isSelected) colors.accent else Color.Transparent,
-        animationSpec = colorAnimSpec,
-        label = "today_border_color_$dayName"
+    val pressScale by animateFloatAsState(
+        targetValue = if (!reducedMotion && isPressed) 0.95f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.85f,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "day_slot_press_scale_$dayName"
     )
 
-    val holidayDotColor by animateColorAsState(
-        targetValue = when {
-            !isHoliday -> Color.Transparent
-            isSelected -> colors.onPrimary
-            isToday -> colors.accentText
-            else -> colors.indicator
-        },
-        animationSpec = colorAnimSpec,
-        label = "holiday_dot_color_$dayName"
-    )
+    val unselectedLabelColor = if (isToday) colors.accentText else colors.muted
+    val unselectedNumberColor = if (isToday) colors.accentText else colors.text
+    val unselectedHolidayDotColor = if (isToday) colors.accentText else colors.indicator
+
+    val dayLabelColor = lerp(unselectedLabelColor, colors.onPrimary, activeFraction)
+    val dateNumberColor = lerp(unselectedNumberColor, colors.onPrimary, activeFraction)
+    val todayBorderColor = if (isToday) {
+        colors.accent.copy(alpha = (1f - activeFraction).coerceIn(0f, 1f))
+    } else {
+        Color.Transparent
+    }
+    val holidayDotColor = if (isHoliday) {
+        lerp(unselectedHolidayDotColor, colors.onPrimary, activeFraction)
+    } else {
+        Color.Transparent
+    }
+    val isVisuallyActive = activeFraction >= 0.5f
     val slotHeight = if (showHolidayRow) 60.dp else 56.dp
 
     Box(
         modifier = modifier
             .height(slotHeight)
             .graphicsLayer {
-                scaleX = pressScaleX * bounceScaleX.value
-                scaleY = pressScaleY * bounceScaleY.value
+                scaleX = pressScale
+                scaleY = pressScale
             }
             .clip(RoundedCornerShape(12.dp))
             .border(
@@ -435,12 +409,10 @@ private fun DayStripSlotButton(
             )
             .clickable(
                 interactionSource = interactionSource,
-                indication = LocalIndication.current,
-                role = Role.Tab
-            ) {
-                tapBounceTrigger++
-                onClick()
-            }
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick
+            )
             .semantics {
                 selected = isSelected
                 if (isHoliday) {
@@ -457,16 +429,20 @@ private fun DayStripSlotButton(
         ) {
             Text(
                 text = if (isToday) "Today" else shortName,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                fontWeight = if (isToday || isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                color = dayLabelColor
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactLabel) 10.sp else 11.sp),
+                fontWeight = if (isToday || isVisuallyActive) FontWeight.SemiBold else FontWeight.Medium,
+                color = dayLabelColor,
+                maxLines = 1,
+                softWrap = false
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = String.format(Locale.US, "%d", dateNumber),
                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Medium,
-                color = dateNumberColor
+                fontWeight = if (isVisuallyActive || isToday) FontWeight.SemiBold else FontWeight.Medium,
+                color = dateNumberColor,
+                maxLines = 1,
+                softWrap = false
             )
             if (showHolidayRow) {
                 Spacer(modifier = Modifier.height(3.dp))

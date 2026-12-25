@@ -58,8 +58,14 @@ data class ExamDayStripItem(
     val monthShort: String,
     val isToday: Boolean,
     val hasExam: Boolean,
-    val showMonthBadge: Boolean,
-    val isPostExamClassDay: Boolean = false
+    val showMonthBadge: Boolean = false,
+    val isPostExamClassDay: Boolean = false,
+    val isHoliday: Boolean = false
+)
+
+data class HomeWeekStrip(
+    val defaultSelectedDateKey: String,
+    val items: List<ExamDayStripItem>
 )
 
 sealed class ExamDateViewContent {
@@ -77,6 +83,50 @@ sealed class ExamDateViewContent {
         val dayName: String,
         val isToday: Boolean
     ) : ExamDateViewContent()
+}
+
+/**
+ * Single shared decision of whether a displayed/evaluated calendar date (YYYY-MM-DD)
+ * runs in exam mode or class mode, used across Home, next-day previews, widget, and notifications.
+ */
+sealed class DisplayDateScheduleMode {
+    data class ExamMode(
+        val dateKey: String,
+        val isToday: Boolean,
+        val papersOnDate: List<ExamPaperDisplay>,
+        val remainingPapers: List<ExamPaperDisplay>,
+        val nextPaper: ExamPaperDisplay?
+    ) : DisplayDateScheduleMode()
+
+    data class ClassMode(
+        val dateKey: String,
+        val dayName: String,
+        val isToday: Boolean,
+        val isWeekend: Boolean,
+        val nextUpcomingExamPaper: ExamPaperDisplay?,
+        val examStartsNext: Boolean,
+        val firstExamDate: String?
+    ) : DisplayDateScheduleMode()
+}
+
+/**
+ * Shared resolution of what comes next after a reference calendar date.
+ * Always checks exam mode FIRST for the candidate next weekday before falling back to regular classes.
+ */
+sealed class NextSchedulePreview {
+    data class NextExam(
+        val paper: ExamPaperDisplay,
+        val firstExamDate: String
+    ) : NextSchedulePreview()
+
+    data class NextExamPeriodNoPapers(
+        val firstExamDate: String
+    ) : NextSchedulePreview()
+
+    data class NextClassDay(
+        val dateKey: String,
+        val dayName: String
+    ) : NextSchedulePreview()
 }
 
 data class StudentExamUiState(

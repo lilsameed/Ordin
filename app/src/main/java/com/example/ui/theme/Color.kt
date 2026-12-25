@@ -25,6 +25,26 @@ val Sand800 = Color(0xFF413E38)
 val Sand900 = Color(0xFF262521)
 val Sand950 = Color(0xFF131210)
 
+// Refined Light Theme Palette (Warm Cream + White + Soft Beige + Charcoal Brown)
+val LightBg = Sand50
+val LightSurface = Color(0xFFFFFFFF)
+val LightSurfaceSubtle = Color(0xFFECE8DF)
+val LightBorder = Color(0xFFE0DAD0)
+val LightOutlineBorder = Color(0xFFCCC5B7)
+val LightText = Color(0xFF161513)
+val LightMuted = Color(0xFF565047)
+val LightDisabled = Color(0xFF8C857A)
+val LightCharcoalBrown = Color(0xFF3A352E)
+val LightCreamText = Sand50
+val LightHeroBg = Color(0xFFE6DFD1)
+val LightHeroBorder = Color(0xFFCCC4B3)
+val LightHeroSubtleSurface = Color(0xFFDBD3C2)
+val LightNavInactive = Color(0xFF6B655B)
+
+// Neutral darkroom canvas tokens for the full-screen profile photo cropper
+val CropCanvasBg = Color(0xFF161513)
+val CropCanvasContent = Sand50
+
 /**
  * Tonal sand block styling for lectures in the Week calendar grid.
  */
@@ -36,7 +56,7 @@ data class CourseTint(
 )
 
 /**
- * Centralized Warm Neutral + Black + Sand Design Tokens for Ordin.
+ * Centralized Warm Neutral + Sand Design Tokens for Ordin.
  * All light and dark palette values live exclusively in this file.
  */
 data class AppColors(
@@ -56,7 +76,26 @@ data class AppColors(
     val inverseSurface: Color,
     val onInverseSurface: Color,
     val inverseAccent: Color,
+    val heroBg: Color,
+    val heroBorder: Color,
+    val heroText: Color,
+    val heroMuted: Color,
+    val heroAccent: Color,
+    val heroBadgeBg: Color,
+    val heroBadgeText: Color,
+    val heroProgressTrack: Color,
+    val heroSubtleSurface: Color,
+    val highlightBg: Color,
+    val highlightBorder: Color,
+    val holidayBg: Color,
+    val holidayBorder: Color,
+    val badgeBg: Color,
+    val badgeText: Color,
     val segmentActive: Color,
+    val segmentActiveText: Color,
+    val segmentActiveBorder: Color,
+    val navInactive: Color,
+    val ripple: Color,
     val googleButtonBg: Color,
     val linkText: Color,
     val indicator: Color,
@@ -77,72 +116,91 @@ data class AppColors(
     val coursePalette: List<CourseTint>
 )
 
-// Default Light Theme Tokens (Warm Neutral + Black + Sand)
+// Default Light Theme Tokens (Warm Cream + White + Soft Beige + Charcoal Brown)
 val LightAppColors = AppColors(
     isDark = false,
-    bg = Sand50,
-    surface = Color(0xFFFFFFFF),
-    surface2 = Sand100,
-    line = Color(0xFFE2DFD6),
-    outlineBorder = Sand300,
+    bg = LightBg,
+    surface = LightSurface,
+    surface2 = LightSurfaceSubtle,
+    line = LightBorder,
+    outlineBorder = LightOutlineBorder,
     switchOffTrack = Sand300,
-    text = Color(0xFF0A0A0A),
-    muted = Color(0xFF5F5B51),
-    disabled = Sand500,
+    text = LightText,
+    muted = LightMuted,
+    disabled = LightDisabled,
     sand500 = Sand500,
-    primary = Color(0xFF0A0A0A),
-    onPrimary = Color(0xFFFFFFFF),
-    inverseSurface = Color(0xFF0A0A0A),
-    onInverseSurface = Sand50,
-    inverseAccent = Sand400,
-    segmentActive = Color(0xFFFFFFFF),
-    googleButtonBg = Color(0xFFFFFFFF),
-    linkText = Color(0xFF0A0A0A),
-    indicator = Color(0xFF0A0A0A),
-    iconTileIcon = Sand700,
+    primary = LightCharcoalBrown,
+    onPrimary = LightCreamText,
+    inverseSurface = LightCharcoalBrown,
+    onInverseSurface = LightCreamText,
+    inverseAccent = Sand300,
+    heroBg = LightHeroBg,
+    heroBorder = LightHeroBorder,
+    heroText = LightText,
+    heroMuted = LightMuted,
+    heroAccent = LightCharcoalBrown,
+    heroBadgeBg = LightCharcoalBrown,
+    heroBadgeText = LightCreamText,
+    heroProgressTrack = LightHeroBorder,
+    heroSubtleSurface = LightHeroSubtleSurface,
+    highlightBg = LightHeroBg,
+    highlightBorder = LightHeroBorder,
+    holidayBg = LightHeroBg,
+    holidayBorder = LightHeroBorder,
+    badgeBg = LightCharcoalBrown,
+    badgeText = LightCreamText,
+    segmentActive = LightCharcoalBrown,
+    segmentActiveText = LightCreamText,
+    segmentActiveBorder = Color.Transparent,
+    navInactive = LightNavInactive,
+    ripple = LightCharcoalBrown,
+    googleButtonBg = LightSurface,
+    linkText = LightCharcoalBrown,
+    indicator = LightCharcoalBrown,
+    iconTileIcon = LightMuted,
     primarySoft = Sand200,
     accent = Sand400,
-    onAccent = Color(0xFF0A0A0A),
-    accentText = Sand700,
+    onAccent = LightText,
+    accentText = LightMuted,
     accentSoft = Sand200,
-    success = Color(0xFF0A0A0A),
-    successSoft = Sand100,
-    infoLab = Sand700,
-    infoLabSoft = Sand100,
+    success = LightCharcoalBrown,
+    successSoft = LightSurfaceSubtle,
+    infoLab = LightMuted,
+    infoLabSoft = LightSurfaceSubtle,
     danger = Color(0xFFB42318),
     dangerSoft = Color(0xFFFDE7E5),
     warning = Color(0xFF9A5B00),
     warningSoft = Color(0xFFFFF1D6),
     coursePalette = listOf(
         CourseTint(
-            bg = Sand100,
-            bar = Color(0xFF0A0A0A),
-            title = Color(0xFF0A0A0A),
-            subtitle = Color(0xFF0A0A0A)
+            bg = Color(0xFFF3EFE6),
+            bar = LightCharcoalBrown,
+            title = LightText,
+            subtitle = LightMuted
         ),
         CourseTint(
-            bg = Sand200,
-            bar = Color(0xFF0A0A0A),
-            title = Color(0xFF0A0A0A),
-            subtitle = Color(0xFF0A0A0A)
+            bg = Color(0xFFEBE5D8),
+            bar = LightCharcoalBrown,
+            title = LightText,
+            subtitle = LightMuted
         ),
         CourseTint(
-            bg = Sand300,
-            bar = Color(0xFF0A0A0A),
-            title = Color(0xFF0A0A0A),
-            subtitle = Color(0xFF0A0A0A)
+            bg = Color(0xFFE3DCCB),
+            bar = LightCharcoalBrown,
+            title = LightText,
+            subtitle = LightMuted
         ),
         CourseTint(
-            bg = Sand400,
-            bar = Color(0xFF0A0A0A),
-            title = Color(0xFF0A0A0A),
-            subtitle = Color(0xFF0A0A0A)
+            bg = Color(0xFFDAD2BE),
+            bar = LightCharcoalBrown,
+            title = LightText,
+            subtitle = LightMuted
         ),
         CourseTint(
-            bg = Sand500,
-            bar = Color(0xFF0A0A0A),
-            title = Color(0xFF0A0A0A),
-            subtitle = Color(0xFF0A0A0A)
+            bg = Color(0xFFD2C9B3),
+            bar = LightCharcoalBrown,
+            title = LightText,
+            subtitle = LightMuted
         )
     )
 )
@@ -165,7 +223,26 @@ val DarkAppColors = AppColors(
     inverseSurface = Sand400,
     onInverseSurface = Color(0xFF0A0A0A),
     inverseAccent = Color(0xFF0A0A0A),
+    heroBg = Sand400,
+    heroBorder = Color.Transparent,
+    heroText = Color(0xFF0A0A0A),
+    heroMuted = Color(0xFF0A0A0A).copy(alpha = 0.70f),
+    heroAccent = Color(0xFF0A0A0A),
+    heroBadgeBg = Color(0xFF0A0A0A),
+    heroBadgeText = Sand400,
+    heroProgressTrack = Color(0xFF0A0A0A).copy(alpha = 0.25f),
+    heroSubtleSurface = Color(0xFF0A0A0A).copy(alpha = 0.10f),
+    highlightBg = Sand900,
+    highlightBorder = Color(0xFF2B2A25),
+    holidayBg = Sand800,
+    holidayBorder = Color(0xFF2B2A25),
+    badgeBg = Sand400,
+    badgeText = Color(0xFF0A0A0A),
     segmentActive = Sand800,
+    segmentActiveText = Color(0xFFEDEDED),
+    segmentActiveBorder = Color(0xFF2B2A25),
+    navInactive = Color(0xFFB0AA9A).copy(alpha = 0.7f),
+    ripple = Color.White,
     googleButtonBg = Sand950,
     linkText = Sand400,
     indicator = Sand400,

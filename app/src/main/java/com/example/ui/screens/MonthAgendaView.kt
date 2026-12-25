@@ -291,7 +291,7 @@ private fun MonthAgendaWeekDays(
                         if (day.isToday) {
                             Surface(
                                 shape = RoundedCornerShape(AppRadius.chip),
-                                color = colors.accent
+                                color = colors.badgeBg
                             ) {
                                 Text(
                                     text = "Today",
@@ -299,7 +299,7 @@ private fun MonthAgendaWeekDays(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold
                                     ),
-                                    color = colors.onAccent,
+                                    color = colors.badgeText,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
                                 )
                             }
@@ -431,7 +431,7 @@ fun WeekSearchResultsList(
                         if (item.isToday) {
                             Surface(
                                 shape = RoundedCornerShape(AppRadius.chip),
-                                color = colors.accent
+                                color = colors.badgeBg
                             ) {
                                 Text(
                                     text = "Today",
@@ -439,7 +439,7 @@ fun WeekSearchResultsList(
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold
                                     ),
-                                    color = colors.onAccent,
+                                    color = colors.badgeText,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                 )
                             }

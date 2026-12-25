@@ -53,18 +53,20 @@ object NotificationScheduler {
             timeZone = karachiTimeZone
         }
 
-        // Pause lecture reminders for the full exam period [firstExamDate .. firstClassDayAfterExams)
-        // so reminders never fire on exam days (including the afternoon of the last paper) and
-        // resume automatically on the first teaching weekday after the last paper.
-        val examPauseDateBounds: Pair<String, String>? = examPauseDateBoundsOverride
-            ?: if (examSchedule != null && examSchedule.papers.isNotEmpty()) {
-                val firstDate = examSchedule.papers.minOf { it.date }
-                val lastDate = examSchedule.papers.maxOf { it.date }
-                val resumeDate = ExamScheduleEngine.firstClassDayAfter(lastDate)
-                if (resumeDate != null) Pair(firstDate, resumeDate) else null
-            } else {
-                null
-            }
+        // Resolve exam period bounds [firstExamDate .. lastExamDate] using the same shared
+        // ExamScheduleEngine logic used by the Home screen and widget.
+        val examFirstDate: String?
+        val examLastDate: String?
+        if (examPauseDateBoundsOverride != null) {
+            examFirstDate = examPauseDateBoundsOverride.first
+            examLastDate = examPauseDateBoundsOverride.second
+        } else if (examSchedule != null && examSchedule.papers.isNotEmpty()) {
+            examFirstDate = examSchedule.papers.minOf { it.date }
+            examLastDate = examSchedule.papers.maxOf { it.date }
+        } else {
+            examFirstDate = null
+            examLastDate = null
+        }
 
         if (data != null) {
             val isTeacherTarget = classId.startsWith("teacher:")
@@ -85,12 +87,30 @@ object NotificationScheduler {
                 val dateStr = dateFormat.format(dayCal.time)
                 val dayName = dayNameFormat.format(dayCal.time)
 
-                // Pause all lecture reminders & morning summary on any date during the exam period
-                // (from firstExamDate until firstClassDayAfterExams) unless Classes continue is enabled.
-                val isDatePausedForExams = !classesContinueDuringExams &&
-                    examPauseDateBounds != null &&
-                    dateStr >= examPauseDateBounds.first &&
-                    dateStr < examPauseDateBounds.second
+                // Pause all lecture reminders & morning summary for any date in the exam period
+                // using the single shared ExamScheduleEngine function.
+                val isDatePausedForExams = if (examPauseDateBoundsOverride != null) {
+                    // Backward-compatible override where second may be either lastExamDate (inclusive)
+                    // or firstClassDayAfterExams (exclusive when strictly greater than last exam date).
+                    !classesContinueDuringExams &&
+                        examFirstDate != null &&
+                        examLastDate != null &&
+                        (ExamScheduleEngine.isDateInExamPeriod(dateStr, examFirstDate, examLastDate) &&
+                            dateStr != examPauseDateBoundsOverride.second ||
+                            (examSchedule != null && ExamScheduleEngine.shouldSuppressLecturesOnDate(
+                                dateKey = dateStr,
+                                firstExamDate = examSchedule.papers.minOfOrNull { it.date },
+                                lastExamDate = examSchedule.papers.maxOfOrNull { it.date },
+                                classesContinueDuringExams = classesContinueDuringExams
+                            )))
+                } else {
+                    ExamScheduleEngine.shouldSuppressLecturesOnDate(
+                        dateKey = dateStr,
+                        firstExamDate = examFirstDate,
+                        lastExamDate = examLastDate,
+                        classesContinueDuringExams = classesContinueDuringExams
+                    )
+                }
                 if (isDatePausedForExams) {
                     continue
                 }

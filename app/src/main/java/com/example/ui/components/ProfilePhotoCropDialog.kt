@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.AppRadius
 import com.example.ui.theme.AppTheme
+import com.example.ui.theme.CropCanvasBg
+import com.example.ui.theme.CropCanvasContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -343,7 +345,7 @@ fun ProfilePhotoCropDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .background(Color.Black)
+                .background(CropCanvasBg)
                 .clipToBounds()
                 .onSizeChanged { viewportSize = it }
                 .pointerInput(sourceBitmap, cropDiameterPx) {
@@ -371,19 +373,19 @@ fun ProfilePhotoCropDialog(
                     Text(
                         text = loadError!!,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White,
+                        color = CropCanvasContent,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(24.dp)
                     )
                 }
                 imageBitmap == null || bmp == null -> {
                     CircularProgressIndicator(
-                        color = Color.White,
+                        color = CropCanvasContent,
                         strokeWidth = 2.5.dp
                     )
                 }
                 else -> {
-                    val scrimColor = Color.Black.copy(alpha = 0.62f)
+                    val scrimColor = CropCanvasBg.copy(alpha = 0.62f)
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val diameter = min(size.width, size.height) * 0.80f
                         val baseScale = max(
@@ -416,7 +418,7 @@ fun ProfilePhotoCropDialog(
                         drawPath(path = overlayPath, color = scrimColor)
 
                         drawCircle(
-                            color = Color.White.copy(alpha = 0.9f),
+                            color = CropCanvasContent.copy(alpha = 0.9f),
                             radius = diameter / 2f,
                             center = Offset(size.width / 2f, size.height / 2f),
                             style = Stroke(width = 2.dp.toPx())

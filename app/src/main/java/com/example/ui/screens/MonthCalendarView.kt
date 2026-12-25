@@ -396,7 +396,7 @@ private fun MonthDayDetailPanel(
             if (cell.isToday) {
                 Surface(
                     shape = RoundedCornerShape(AppRadius.chip),
-                    color = colors.accent
+                    color = colors.badgeBg
                 ) {
                     Text(
                         text = "Today",
@@ -404,7 +404,7 @@ private fun MonthDayDetailPanel(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = colors.onAccent,
+                        color = colors.badgeText,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }

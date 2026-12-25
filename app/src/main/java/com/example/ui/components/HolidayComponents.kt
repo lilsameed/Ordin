@@ -39,8 +39,8 @@ fun HolidayDayCard(
 
     Surface(
         shape = RoundedCornerShape(AppRadius.card),
-        color = colors.accentSoft,
-        border = BorderStroke(1.dp, colors.line),
+        color = colors.holidayBg,
+        border = BorderStroke(1.dp, colors.holidayBorder),
         modifier = modifier
             .fillMaxWidth()
             .testTag("holiday_day_card")

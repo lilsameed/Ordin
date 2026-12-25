@@ -494,7 +494,7 @@ fun ClassPickerForm(
                             val isSelected = selectedDepartment.equals(deptName, ignoreCase = true)
                             Surface(
                                 shape = RoundedCornerShape(AppRadius.chip),
-                                color = if (isSelected) colors.accent else colors.surface,
+                                color = if (isSelected) colors.badgeBg else colors.surface,
                                 border = if (isSelected) null else BorderStroke(1.dp, colors.line),
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
@@ -517,7 +517,7 @@ fun ClassPickerForm(
                                     Text(
                                         text = deptName,
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = if (isSelected) colors.onAccent else colors.text,
+                                        color = if (isSelected) colors.badgeText else colors.text,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )

@@ -91,6 +91,8 @@ fun PrayerBreakCard(
 @Composable
 fun EmptyDayCard(
     dayName: String,
+    titleOverride: String? = null,
+    subtitleOverride: String? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
@@ -125,14 +127,14 @@ fun EmptyDayCard(
             }
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "No classes on $dayName",
+                text = titleOverride ?: "No classes on $dayName",
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.text,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Enjoy the free time",
+                text = subtitleOverride ?: "Enjoy the free time",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.muted,
                 textAlign = TextAlign.Center

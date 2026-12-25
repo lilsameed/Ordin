@@ -2,11 +2,13 @@ package com.example.exam
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.model.DisplayDateScheduleMode
 import com.example.model.ExamClassSchedule
 import com.example.model.ExamDateSheet
 import com.example.model.ExamDateViewContent
 import com.example.model.ExamPaper
 import com.example.model.ExamPhase
+import com.example.model.NextSchedulePreview
 import com.example.model.Lecture
 import com.example.model.MetaData
 import com.example.model.TeacherIndex
@@ -132,13 +134,13 @@ class ExamModeTest {
         assertFalse("Lectures must be hidden when Classes continue is off", state.classesContinueDuringExams)
         assertTrue("Week tab must show paused line during active exams", state.showWeekPausedBanner)
 
-        // Day strip must include the following week (Jan 4-8) because exams continue into Jan 5
-        assertTrue(
-            "Exam day strip must include Jan 2027 dates when exams continue into next week",
-            state.dayStripItems.any { it.dateKey == "2027-01-05" && it.hasExam }
+        // Date selector shows one week at a time (Mon 28 Dec .. Fri 1 Jan) with no hidden Sat/Sun
+        assertEquals(
+            listOf("2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"),
+            state.dayStripItems.map { it.dateKey }
         )
         assertTrue(
-            "Exam day strip must mark 2026-12-28 with exam dot",
+            "Exam day strip must mark 2026-12-28 with exam flag and today",
             state.dayStripItems.any { it.dateKey == "2026-12-28" && it.hasExam && it.isToday }
         )
         println("TEST 2 PASS: next='${next.paper.title}', start=${next.paper.start}, room=${next.room}, weekPaused=${state.showWeekPausedBanner}, stripDays=${state.dayStripItems.size}")
@@ -501,25 +503,26 @@ class ExamModeTest {
         assertEquals(3, dec31View.remainingPapers.size)
         assertTrue(dec31View.remainingPapers.all { it.paper.date > "2026-12-31" })
 
-        // 4) Saturday 2 Jan & Sunday 3 Jan (inside exam period): included in strip, no paper on that day,
-        //    and remaining papers (4 Jan, 5 Jan) still listed below
-        assertTrue(state.dayStripItems.any { it.dateKey == "2027-01-02" && !it.hasExam && !it.isPostExamClassDay })
-        assertTrue(state.dayStripItems.any { it.dateKey == "2027-01-03" && !it.hasExam && !it.isPostExamClassDay })
-        val sat2View = ExamScheduleEngine.resolveDateView(state, "2027-01-02", now) as ExamDateViewContent.ExamDay
-        assertTrue(sat2View.featuredPapers.isEmpty())
-        assertEquals(2, sat2View.remainingPapers.size)
-        assertEquals(listOf("2027-01-04", "2027-01-05"), sat2View.remainingPapers.map { it.paper.date })
+        // 4) Saturday 2 Jan & Sunday 3 Jan have no papers for BSAI 1st R, so they are hidden in Week 1 strip;
+        //    opening on free Saturday 2 Jan automatically advances to the coming week (Mon 4 Jan .. Fri 8 Jan)
+        assertFalse(state.dayStripItems.any { it.dateKey == "2027-01-02" || it.dateKey == "2027-01-03" })
+        val sat2Now = ExamScheduleEngine.toKarachiMillis("2027-01-02", "10:00")
+        val sat2State = ExamScheduleEngine.evaluate(dateSheet, student("BSAI", 1, "regular"), sat2Now)
+        assertEquals(
+            listOf("2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"),
+            sat2State.dayStripItems.map { it.dateKey }
+        )
 
         // 5) Selecting 6 Jan 2027 (day after last paper 5 Jan): switches to Wednesday's normal classes
-        val jan6View = ExamScheduleEngine.resolveDateView(state, "2027-01-06", now)
+        val jan6View = ExamScheduleEngine.resolveDateView(sat2State, "2027-01-06", sat2Now)
         assertTrue("6 Jan must resolve to PostExamClassDay", jan6View is ExamDateViewContent.PostExamClassDay)
         val postExam6 = jan6View as ExamDateViewContent.PostExamClassDay
         assertEquals("2027-01-06", postExam6.dateKey)
         assertEquals("Wednesday", postExam6.dayName)
         assertFalse(postExam6.isToday)
 
-        // 6) Post-exam days on the day strip are Mon-Fri only (6 Jan, 7 Jan, 8 Jan), never Sat/Sun
-        val postExamStripDays = state.dayStripItems.filter { it.isPostExamClassDay }
+        // 6) Post-exam days on the Week 2 day strip are Mon-Fri only (6 Jan, 7 Jan, 8 Jan), never Sat/Sun
+        val postExamStripDays = sat2State.dayStripItems.filter { it.isPostExamClassDay }
         assertEquals(listOf("2027-01-06", "2027-01-07", "2027-01-08"), postExamStripDays.map { it.dateKey })
         assertTrue(postExamStripDays.none { it.dayName == "Saturday" || it.dayName == "Sunday" })
     }
@@ -558,15 +561,14 @@ class ExamModeTest {
         )
         val bsaiStudent = student("BSAI", 1, "regular")
 
-        // 1) During exam period on Fri 8 Jan: day strip jumps from Fri 8 directly to Mon 11..Fri 15 (no Sat 9 / Sun 10)
+        // 1) During exam period on Fri 8 Jan: day strip shows ONLY that single week (Mon 4 Jan .. Fri 8 Jan)
         val friNow = ExamScheduleEngine.toKarachiMillis("2027-01-08", "08:00")
         val friState = ExamScheduleEngine.evaluate(fridaySheet, bsaiStudent, friNow)
         assertEquals(ExamPhase.ACTIVE, friState.phase)
         assertEquals("2027-01-11", friState.firstClassDayAfterExams)
-        val postExamKeys = friState.dayStripItems.filter { it.isPostExamClassDay }.map { it.dateKey }
         assertEquals(
-            listOf("2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-15"),
-            postExamKeys
+            listOf("2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"),
+            friState.dayStripItems.map { it.dateKey }
         )
         assertFalse(friState.dayStripItems.any { it.dateKey == "2027-01-09" || it.dateKey == "2027-01-10" })
 
@@ -990,5 +992,263 @@ class ExamModeTest {
         )
         assertEquals(ExamPhase.NORMAL, monState.phase)
         assertNull(monState.classesResumeLabel)
+    }
+
+    @Test
+    fun displayedDateControlsExamMode_fridaySaturdayBeforeMondayExams_studentAndTeacher() {
+        // Friday 2026-12-25: 3 days before Monday 2026-12-28 exams
+        val friMorning = ExamScheduleEngine.toKarachiMillis("2026-12-25", "09:00")
+        val friEvening = ExamScheduleEngine.toKarachiMillis("2026-12-25", "16:00")
+        val satMorning = ExamScheduleEngine.toKarachiMillis("2026-12-26", "10:00")
+        val bsaiStudent = student("BSAI", 1, "regular")
+
+        val friStudentExam = ExamScheduleEngine.evaluate(dateSheet, bsaiStudent, friMorning)
+        assertEquals(ExamPhase.COUNTDOWN, friStudentExam.phase)
+        assertEquals("2026-12-28", friStudentExam.firstExamDate)
+
+        // 1) Friday displayed date -> ClassMode, but next schedule day is Monday exam (NOT regular Monday class)
+        val friMode = ExamScheduleEngine.resolveDisplayDateMode(
+            displayDateKey = "2026-12-25",
+            firstExamDate = friStudentExam.firstExamDate,
+            lastExamDate = friStudentExam.lastExamDate,
+            allPapers = friStudentExam.allClassPapers,
+            nowMillis = friMorning
+        )
+        assertTrue(friMode is DisplayDateScheduleMode.ClassMode)
+        val friClassMode = friMode as DisplayDateScheduleMode.ClassMode
+        assertTrue(friClassMode.examStartsNext)
+        assertNotNull(friClassMode.nextUpcomingExamPaper)
+        assertEquals("2026-12-28", friClassMode.nextUpcomingExamPaper!!.paper.date)
+        assertEquals("Programming Fundamentals", friClassMode.nextUpcomingExamPaper!!.paper.title)
+
+        // 2) After Friday's last class -> Hero AllDone previews Monday's exam paper, NEVER regular Monday lecture
+        val sampleLecture = Lecture(
+            start = "09:00",
+            end = "11:00",
+            subject = "Regular Class Lecture",
+            code = "COMP-5101",
+            type = "Theory",
+            teacher = "Mr. Teacher",
+            room = "R201",
+            raw = "RC"
+        )
+        val studentAllDone = ScheduleClock.computeStudentHeroState(
+            selectedDay = "Friday",
+            lecturesToday = listOf(sampleLecture),
+            timetableByDay = mapOf("Monday" to listOf(sampleLecture), "Friday" to listOf(sampleLecture)),
+            nowMillis = friEvening,
+            firstExamDate = friStudentExam.firstExamDate,
+            lastExamDate = friStudentExam.lastExamDate,
+            allExamPapers = friStudentExam.allClassPapers
+        )
+        assertTrue(studentAllDone is com.example.util.StudentHeroState.AllDone)
+        val allDone = studentAllDone as com.example.util.StudentHeroState.AllDone
+        assertNull("Regular Monday lecture must not be previewed when exams start Monday", allDone.firstNextLecture)
+        assertEquals("2026-12-28", allDone.nextExamPaper?.paper?.date)
+
+        // 3) Saturday 2026-12-26 (2 days before Monday exams):
+        //    - Banner says exams start in 2 days
+        //    - Saturday resolves to ClassMode(isWeekend = true, examStartsNext = true, nextUpcomingExamPaper = Mon 28 Dec)
+        //    - Displayed date Monday 2026-12-28 resolves to ExamMode (NEVER regular lectures)
+        val satStudentExam = ExamScheduleEngine.evaluate(dateSheet, bsaiStudent, satMorning)
+        assertEquals(ExamPhase.COUNTDOWN, satStudentExam.phase)
+        assertEquals("Exams start in 2 days", satStudentExam.countdownLabel)
+
+        val satMode = ExamScheduleEngine.resolveDisplayDateMode(
+            displayDateKey = "2026-12-26",
+            firstExamDate = satStudentExam.firstExamDate,
+            lastExamDate = satStudentExam.lastExamDate,
+            allPapers = satStudentExam.allClassPapers,
+            nowMillis = satMorning
+        ) as DisplayDateScheduleMode.ClassMode
+        assertTrue(satMode.isWeekend)
+        assertTrue(satMode.examStartsNext)
+        assertEquals("2026-12-28", satMode.nextUpcomingExamPaper?.paper?.date)
+
+        val monFromSatMode = ExamScheduleEngine.resolveDisplayDateMode(
+            displayDateKey = "2026-12-28",
+            firstExamDate = satStudentExam.firstExamDate,
+            lastExamDate = satStudentExam.lastExamDate,
+            allPapers = satStudentExam.allClassPapers,
+            nowMillis = satMorning
+        )
+        assertTrue("Monday 28 Dec must resolve to ExamMode even when today is Saturday 26 Dec", monFromSatMode is DisplayDateScheduleMode.ExamMode)
+        val monExamMode = monFromSatMode as DisplayDateScheduleMode.ExamMode
+        assertEquals(1, monExamMode.papersOnDate.size)
+        assertEquals("Programming Fundamentals", monExamMode.papersOnDate[0].paper.title)
+
+        // 4) Same shared logic for Teacher on Saturday before Monday exams
+        val satTeacherExam = ExamScheduleEngine.evaluateForTeacher(
+            dateSheet = dateSheet,
+            teacherName = "Dr. Asma Rana",
+            teacherFaculties = setOf("Computing"),
+            nowMillis = satMorning
+        )
+        assertEquals(ExamPhase.COUNTDOWN, satTeacherExam.phase)
+        val teacherNext = ExamScheduleEngine.resolveNextScheduleDay(
+            fromDateKey = "2026-12-26",
+            firstExamDate = satTeacherExam.firstExamDate,
+            lastExamDate = satTeacherExam.lastExamDate,
+            allPapers = satTeacherExam.allTeacherPapers
+        )
+        assertTrue("Teacher next schedule day from Saturday before exams must be NextExam", teacherNext is NextSchedulePreview.NextExam)
+
+        val teacherMonMode = ExamScheduleEngine.resolveDisplayDateMode(
+            displayDateKey = "2026-12-28",
+            firstExamDate = satTeacherExam.firstExamDate,
+            lastExamDate = satTeacherExam.lastExamDate,
+            allPapers = satTeacherExam.allTeacherPapers,
+            nowMillis = satMorning
+        )
+        assertTrue("Teacher Monday 28 Dec must resolve to ExamMode", teacherMonMode is DisplayDateScheduleMode.ExamMode)
+        val teacherMonExam = teacherMonMode as DisplayDateScheduleMode.ExamMode
+        assertTrue("Dr. Asma Rana has no paper on 28 Dec, so papersOnDate is empty", teacherMonExam.papersOnDate.isEmpty())
+        assertNotNull("Next paper with date must still be provided on gap day", teacherMonExam.nextPaper)
+
+        // 5) NotificationScheduler starting Friday 25 Dec 07:00:
+        //    Friday 25 Dec lecture reminder IS scheduled; Monday 28 Dec..5 Jan lecture reminders are NEVER scheduled
+        val timetable = TimetableData(
+            meta = MetaData(version = "test"),
+            timeSlots = emptyList(),
+            days = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday"),
+            classes = emptyList(),
+            timetable = mapOf(
+                "BSAI-1-R" to mapOf(
+                    "Monday" to listOf(sampleLecture),
+                    "Tuesday" to listOf(sampleLecture),
+                    "Wednesday" to listOf(sampleLecture),
+                    "Thursday" to listOf(sampleLecture),
+                    "Friday" to listOf(sampleLecture)
+                )
+            )
+        )
+        val bsai1RSchedule = ExamScheduleEngine.matchClassSchedule(dateSheet, "BSAI", 1, "regular", null)!!
+        val settings = NotificationSettings(enabled = true, leadMinutes = 10, morningSummaryEnabled = true)
+        val fridaySchedule = NotificationScheduler.buildSchedule(
+            data = timetable,
+            classId = "BSAI-1-R",
+            settings = settings,
+            nowCalendar = karachiCal("2026-12-25", "07:00"),
+            horizonDays = 7,
+            examSchedule = bsai1RSchedule,
+            classesContinueDuringExams = false
+        )
+        assertTrue(
+            "Friday 25 Dec (before exams) must still get its lecture reminder",
+            fridaySchedule.any { it.type == NotificationType.LECTURE_REMINDER && it.fireAtIso.startsWith("2026-12-25") }
+        )
+        assertTrue(
+            "Monday 28 Dec..5 Jan inside exam period must NEVER get lecture reminders",
+            fridaySchedule.none {
+                (it.type == NotificationType.LECTURE_REMINDER || it.type == NotificationType.MORNING_SUMMARY) &&
+                    it.fireAtIso.substring(0, 10) in "2026-12-28".."2027-01-05"
+            }
+        )
+    }
+
+    @Test
+    fun homeDateSelector_singleWeekConditionalWeekendAndFreeWeekendAutoAdvance() {
+        val bsaiStudent = student("BSAI", 1, "regular")
+        val satBeforeExams = ExamScheduleEngine.toKarachiMillis("2026-12-26", "10:00")
+        val satExamState = ExamScheduleEngine.evaluate(dateSheet, bsaiStudent, satBeforeExams)
+        val paperDates = satExamState.allClassPapers.map { it.paper.date }.toSet()
+
+        // 1) Free Saturday before Monday exams -> auto-selects coming Monday 2026-12-28 and shows coming week (Mon..Fri)
+        val stripSatBeforeExams = ExamScheduleEngine.buildHomeWeekStrip(
+            todayDateKey = "2026-12-26",
+            firstExamDate = satExamState.firstExamDate,
+            lastExamDate = satExamState.lastExamDate,
+            paperDateKeys = paperDates,
+            hasLectureOnDay = { day -> day in ScheduleClock.TEACHING_DAYS }
+        )
+        assertEquals("2026-12-28", stripSatBeforeExams.defaultSelectedDateKey)
+        assertEquals(
+            listOf("2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"),
+            stripSatBeforeExams.items.map { it.dateKey }
+        )
+        // Selected Monday 2026-12-28 resolves to ExamMode (Monday's exam papers, never regular lectures)
+        val monMode = ExamScheduleEngine.resolveDisplayDateMode(
+            displayDateKey = stripSatBeforeExams.defaultSelectedDateKey,
+            firstExamDate = satExamState.firstExamDate,
+            lastExamDate = satExamState.lastExamDate,
+            allPapers = satExamState.allClassPapers,
+            nowMillis = satBeforeExams
+        )
+        assertTrue(monMode is DisplayDateScheduleMode.ExamMode)
+        assertEquals("Programming Fundamentals", (monMode as DisplayDateScheduleMode.ExamMode).papersOnDate.first().paper.title)
+
+        // 2) Free Saturday in normal week (no Saturday lecture) -> auto-selects coming Monday and hides Sat/Sun
+        val normalSatFree = ExamScheduleEngine.buildHomeWeekStrip(
+            todayDateKey = "2026-05-09",
+            firstExamDate = null,
+            lastExamDate = null,
+            paperDateKeys = emptySet(),
+            hasLectureOnDay = { day -> day in ScheduleClock.TEACHING_DAYS }
+        )
+        assertEquals("2026-05-11", normalSatFree.defaultSelectedDateKey)
+        assertEquals(
+            listOf("2026-05-11", "2026-05-12", "2026-05-13", "2026-05-14", "2026-05-15"),
+            normalSatFree.items.map { it.dateKey }
+        )
+
+        // 3) Saturday in normal week WHEN class/teacher HAS a Saturday lecture -> keeps today (Saturday) selected and shows Mon..Sat
+        val normalSatBusy = ExamScheduleEngine.buildHomeWeekStrip(
+            todayDateKey = "2026-05-09",
+            firstExamDate = null,
+            lastExamDate = null,
+            paperDateKeys = emptySet(),
+            hasLectureOnDay = { day -> day in ScheduleClock.TEACHING_DAYS || day == "Saturday" }
+        )
+        assertEquals("2026-05-09", normalSatBusy.defaultSelectedDateKey)
+        assertEquals(
+            listOf("2026-05-04", "2026-05-05", "2026-05-06", "2026-05-07", "2026-05-08", "2026-05-09"),
+            normalSatBusy.items.map { it.dateKey }
+        )
+        assertTrue(normalSatBusy.items.last().isToday)
+
+        // 4) Saturday during exams WHEN student/teacher HAS a paper on Saturday 2027-01-02 -> stays on Sat 2 Jan and shows Mon..Sat
+        val examSatBusy = ExamScheduleEngine.buildHomeWeekStrip(
+            todayDateKey = "2027-01-02",
+            firstExamDate = "2026-12-28",
+            lastExamDate = "2027-01-05",
+            paperDateKeys = setOf("2026-12-28", "2027-01-02", "2027-01-05"),
+            hasLectureOnDay = { false }
+        )
+        assertEquals("2027-01-02", examSatBusy.defaultSelectedDateKey)
+        assertEquals(
+            listOf("2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"),
+            examSatBusy.items.map { it.dateKey }
+        )
+
+        // 5) Teacher free Saturday during exams (no paper on Sat 2 Jan) -> auto-selects coming Monday 4 Jan and shows Week 2
+        val teacherSatNow = ExamScheduleEngine.toKarachiMillis("2027-01-02", "10:00")
+        val teacherSatState = ExamScheduleEngine.evaluateForTeacher(
+            dateSheet = dateSheet,
+            teacherName = "Dr. Asma Rana",
+            teacherFaculties = setOf("Computing"),
+            nowMillis = teacherSatNow
+        )
+        val teacherStrip = ExamScheduleEngine.buildHomeWeekStrip(
+            todayDateKey = "2027-01-02",
+            firstExamDate = teacherSatState.firstExamDate,
+            lastExamDate = teacherSatState.lastExamDate,
+            paperDateKeys = teacherSatState.allTeacherPapers.map { it.paper.date }.toSet(),
+            hasLectureOnDay = { day -> day in ScheduleClock.TEACHING_DAYS }
+        )
+        assertEquals("2027-01-04", teacherStrip.defaultSelectedDateKey)
+        assertEquals(
+            listOf("2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"),
+            teacherStrip.items.map { it.dateKey }
+        )
+        // Weekday with no paper inside exam period (e.g. Mon 28 Dec for Dr. Asma Rana) stays visible in Mon..Fri
+        val teacherWeek1Strip = ExamScheduleEngine.buildHomeWeekStrip(
+            todayDateKey = "2026-12-28",
+            firstExamDate = teacherSatState.firstExamDate,
+            lastExamDate = teacherSatState.lastExamDate,
+            paperDateKeys = teacherSatState.allTeacherPapers.map { it.paper.date }.toSet(),
+            hasLectureOnDay = { day -> day in ScheduleClock.TEACHING_DAYS }
+        )
+        assertTrue(teacherWeek1Strip.items.any { it.dateKey == "2026-12-28" && !it.hasExam })
+        assertEquals(5, teacherWeek1Strip.items.size)
     }
 }

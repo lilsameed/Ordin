@@ -1,6 +1,8 @@
 package com.example.util
 
+import com.example.model.ExamPaperDisplay
 import com.example.model.Lecture
+import com.example.model.NextSchedulePreview
 import com.example.model.TeacherInfo
 import com.example.model.TeacherLecture
 import java.util.Calendar
@@ -21,7 +23,9 @@ sealed class StudentHeroState {
 
     data class AllDone(
         val nextDayName: String?,
-        val firstNextLecture: Lecture?
+        val firstNextLecture: Lecture?,
+        val nextExamPaper: ExamPaperDisplay? = null,
+        val examStartsNextDate: String? = null
     ) : StudentHeroState()
 
     data object Hidden : StudentHeroState()
@@ -41,7 +45,9 @@ sealed class TeacherHeroState {
 
     data class AllDone(
         val nextDayName: String?,
-        val firstNextLecture: TeacherLecture?
+        val firstNextLecture: TeacherLecture?,
+        val nextExamPaper: ExamPaperDisplay? = null,
+        val examStartsNextDate: String? = null
     ) : TeacherHeroState()
 
     data object Hidden : TeacherHeroState()
@@ -149,7 +155,10 @@ object ScheduleClock {
         selectedDay: String,
         lecturesToday: List<Lecture>,
         timetableByDay: Map<String, List<Lecture>>,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        firstExamDate: String? = null,
+        lastExamDate: String? = null,
+        allExamPapers: List<ExamPaperDisplay> = emptyList()
     ): StudentHeroState {
         if (!isSelectedDayToday(selectedDay, nowMillis)) {
             return StudentHeroState.Hidden
@@ -188,6 +197,33 @@ object ScheduleClock {
             )
         }
 
+        val todayDateKey = getKarachiDateKey(nowMillis)
+        val nextPreview = ExamScheduleEngine.resolveNextScheduleDay(
+            fromDateKey = todayDateKey,
+            firstExamDate = firstExamDate,
+            lastExamDate = lastExamDate,
+            allPapers = allExamPapers
+        )
+        when (nextPreview) {
+            is NextSchedulePreview.NextExam -> {
+                return StudentHeroState.AllDone(
+                    nextDayName = null,
+                    firstNextLecture = null,
+                    nextExamPaper = nextPreview.paper,
+                    examStartsNextDate = nextPreview.firstExamDate
+                )
+            }
+            is NextSchedulePreview.NextExamPeriodNoPapers -> {
+                return StudentHeroState.AllDone(
+                    nextDayName = null,
+                    firstNextLecture = null,
+                    nextExamPaper = null,
+                    examStartsNextDate = nextPreview.firstExamDate
+                )
+            }
+            is NextSchedulePreview.NextClassDay -> Unit
+        }
+
         val (nextDayName, firstNext) = findNextTeachingDayFirstLecture(selectedDay, timetableByDay)
         return StudentHeroState.AllDone(
             nextDayName = nextDayName,
@@ -199,7 +235,10 @@ object ScheduleClock {
         selectedDay: String,
         lecturesToday: List<TeacherLecture>,
         scheduleByDay: Map<String, List<TeacherLecture>>,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        firstExamDate: String? = null,
+        lastExamDate: String? = null,
+        allExamPapers: List<ExamPaperDisplay> = emptyList()
     ): TeacherHeroState {
         if (!isSelectedDayToday(selectedDay, nowMillis)) {
             return TeacherHeroState.Hidden
@@ -236,6 +275,33 @@ object ScheduleClock {
                 lecture = next,
                 minutesUntilStart = (s - nowMin).coerceAtLeast(1)
             )
+        }
+
+        val todayDateKey = getKarachiDateKey(nowMillis)
+        val nextPreview = ExamScheduleEngine.resolveNextScheduleDay(
+            fromDateKey = todayDateKey,
+            firstExamDate = firstExamDate,
+            lastExamDate = lastExamDate,
+            allPapers = allExamPapers
+        )
+        when (nextPreview) {
+            is NextSchedulePreview.NextExam -> {
+                return TeacherHeroState.AllDone(
+                    nextDayName = null,
+                    firstNextLecture = null,
+                    nextExamPaper = nextPreview.paper,
+                    examStartsNextDate = nextPreview.firstExamDate
+                )
+            }
+            is NextSchedulePreview.NextExamPeriodNoPapers -> {
+                return TeacherHeroState.AllDone(
+                    nextDayName = null,
+                    firstNextLecture = null,
+                    nextExamPaper = null,
+                    examStartsNextDate = nextPreview.firstExamDate
+                )
+            }
+            is NextSchedulePreview.NextClassDay -> Unit
         }
 
         val (nextDayName, firstNext) = findNextTeachingDayFirstTeacherLecture(selectedDay, scheduleByDay)

@@ -68,7 +68,7 @@ fun CampusNoticeBanner(
                 Icon(
                     imageVector = Icons.Outlined.Campaign,
                     contentDescription = "Campus notice",
-                    tint = colors.accent,
+                    tint = colors.iconTileIcon,
                     modifier = Modifier.size(18.dp)
                 )
             }

@@ -2,6 +2,7 @@ package com.example.util
 
 import com.example.BuildConfig
 import com.example.data.DepartmentsData
+import com.example.model.DisplayDateScheduleMode
 import com.example.model.ExamClassSchedule
 import com.example.model.ExamDateSheet
 import com.example.model.ExamDateViewContent
@@ -10,6 +11,8 @@ import com.example.model.ExamPaper
 import com.example.model.ExamPaperDisplay
 import com.example.model.ExamPhase
 import com.example.model.ExamValidationResult
+import com.example.model.HomeWeekStrip
+import com.example.model.NextSchedulePreview
 import com.example.model.StudentExamUiState
 import com.example.model.TeacherExamUiState
 import com.example.model.UserProfile
@@ -155,7 +158,15 @@ object ExamScheduleEngine {
      * If the day after [lastExamDate] is Saturday or Sunday, returns the following Monday.
      */
     fun firstClassDayAfter(lastExamDate: String): String? {
-        val ms = toKarachiMillis(lastExamDate, "12:00")
+        return nextTeachingWeekdayAfter(lastExamDate)
+    }
+
+    /**
+     * Returns the next teaching weekday (Monday-Friday) strictly after [dateKey] ("yyyy-MM-dd").
+     * Skips Saturday and Sunday.
+     */
+    fun nextTeachingWeekdayAfter(dateKey: String): String? {
+        val ms = toKarachiMillis(dateKey, "12:00")
         if (ms < 0L) return null
         val cal = ScheduleClock.getKarachiCalendar(ms)
         cal.add(Calendar.DAY_OF_YEAR, 1)
@@ -174,6 +185,131 @@ object ExamScheduleEngine {
         if (ms < 0L) return "Monday"
         val fmt = SimpleDateFormat("EEEE", Locale.US).apply { timeZone = KARACHI_TZ }
         return fmt.format(Date(ms))
+    }
+
+    /**
+     * Single shared predicate checking whether [dateKey] ("yyyy-MM-dd") falls inside the
+     * inclusive exam period [firstExamDate .. lastExamDate].
+     * Used by the banner, Home screen (student & teacher), next-day previews, widget, and notifications.
+     */
+    fun isDateInExamPeriod(
+        dateKey: String,
+        firstExamDate: String?,
+        lastExamDate: String?
+    ): Boolean {
+        val first = firstExamDate?.trim().orEmpty()
+        val last = lastExamDate?.trim().orEmpty()
+        if (first.isBlank() || last.isBlank() || dateKey.isBlank()) return false
+        return dateKey >= first && dateKey <= last
+    }
+
+    /**
+     * Shared check used by NotificationScheduler so lecture reminders & morning summaries
+     * are never scheduled for any date inside the exam period.
+     */
+    fun shouldSuppressLecturesOnDate(
+        dateKey: String,
+        firstExamDate: String?,
+        lastExamDate: String?,
+        classesContinueDuringExams: Boolean = false
+    ): Boolean {
+        if (classesContinueDuringExams) return false
+        return isDateInExamPeriod(dateKey, firstExamDate, lastExamDate)
+    }
+
+    /**
+     * Shared "next class day" calculation that checks exam mode FIRST.
+     * Finds the next weekday (Mon-Fri) strictly after [fromDateKey]; if that weekday falls inside
+     * [firstExamDate .. lastExamDate], returns [NextSchedulePreview.NextExam] (with the first
+     * upcoming paper) or [NextSchedulePreview.NextExamPeriodNoPapers] instead of a regular class day.
+     */
+    fun resolveNextScheduleDay(
+        fromDateKey: String,
+        firstExamDate: String?,
+        lastExamDate: String?,
+        allPapers: List<ExamPaperDisplay>
+    ): NextSchedulePreview {
+        val nextWeekday = nextTeachingWeekdayAfter(fromDateKey)
+            ?: return NextSchedulePreview.NextClassDay(fromDateKey, dayNameForDate(fromDateKey))
+        if (isDateInExamPeriod(nextWeekday, firstExamDate, lastExamDate)) {
+            val sortedPapers = allPapers.sortedWith(
+                compareBy<ExamPaperDisplay> { it.paper.date }
+                    .thenBy { ScheduleClock.parseMinutes(it.paper.start) }
+            )
+            val nextPaper = sortedPapers.firstOrNull { it.paper.date >= nextWeekday }
+                ?: sortedPapers.firstOrNull { it.paper.date > fromDateKey }
+            return if (nextPaper != null) {
+                NextSchedulePreview.NextExam(
+                    paper = nextPaper,
+                    firstExamDate = firstExamDate!!
+                )
+            } else {
+                NextSchedulePreview.NextExamPeriodNoPapers(
+                    firstExamDate = firstExamDate!!
+                )
+            }
+        }
+        return NextSchedulePreview.NextClassDay(
+            dateKey = nextWeekday,
+            dayName = dayNameForDate(nextWeekday)
+        )
+    }
+
+    /**
+     * Single shared function deciding between ExamMode and ClassMode for ANY displayed date
+     * [displayDateKey] ("yyyy-MM-dd"), not just today's date.
+     * - If [displayDateKey] falls inside [firstExamDate .. lastExamDate]: returns [DisplayDateScheduleMode.ExamMode].
+     * - Otherwise: returns [DisplayDateScheduleMode.ClassMode], with [examStartsNext] and
+     *   [nextUpcomingExamPaper] populated via [resolveNextScheduleDay] so weekend / empty-day /
+     *   "next class day" previews always check exam mode first.
+     */
+    fun resolveDisplayDateMode(
+        displayDateKey: String,
+        firstExamDate: String?,
+        lastExamDate: String?,
+        allPapers: List<ExamPaperDisplay>,
+        nowMillis: Long = nowMillis()
+    ): DisplayDateScheduleMode {
+        val todayDate = ScheduleClock.getKarachiDateKey(nowMillis)
+        val isToday = displayDateKey == todayDate
+        val sortedPapers = allPapers.sortedWith(
+            compareBy<ExamPaperDisplay> { it.paper.date }
+                .thenBy { ScheduleClock.parseMinutes(it.paper.start) }
+        )
+
+        if (isDateInExamPeriod(displayDateKey, firstExamDate, lastExamDate)) {
+            val papersOnDate = sortedPapers.filter { it.paper.date == displayDateKey }
+            val remainingPapers = sortedPapers.filter { it.paper.date > displayDateKey }
+            return DisplayDateScheduleMode.ExamMode(
+                dateKey = displayDateKey,
+                isToday = isToday,
+                papersOnDate = papersOnDate,
+                remainingPapers = remainingPapers,
+                nextPaper = remainingPapers.firstOrNull()
+            )
+        }
+
+        val dayName = dayNameForDate(displayDateKey)
+        val isWeekend = dayName == "Saturday" || dayName == "Sunday"
+        val nextPreview = resolveNextScheduleDay(
+            fromDateKey = displayDateKey,
+            firstExamDate = firstExamDate,
+            lastExamDate = lastExamDate,
+            allPapers = sortedPapers
+        )
+        val nextUpcomingPaper = (nextPreview as? NextSchedulePreview.NextExam)?.paper
+        val examStartsNext = nextPreview is NextSchedulePreview.NextExam ||
+            nextPreview is NextSchedulePreview.NextExamPeriodNoPapers
+
+        return DisplayDateScheduleMode.ClassMode(
+            dateKey = displayDateKey,
+            dayName = dayName,
+            isToday = isToday,
+            isWeekend = isWeekend,
+            nextUpcomingExamPaper = nextUpcomingPaper,
+            examStartsNext = examStartsNext,
+            firstExamDate = firstExamDate
+        )
     }
 
     fun parseSemesterNumber(raw: String): Int? {
@@ -395,51 +531,105 @@ object ExamScheduleEngine {
         selectedDateKey: String,
         nowMillis: Long = nowMillis()
     ): ExamDateViewContent {
-        val todayDate = ScheduleClock.getKarachiDateKey(nowMillis)
-        val lastExam = state.lastExamDate
-        if (lastExam != null && selectedDateKey > lastExam) {
-            return ExamDateViewContent.PostExamClassDay(
-                dateKey = selectedDateKey,
-                dayName = dayNameForDate(selectedDateKey),
-                isToday = selectedDateKey == todayDate
+        val mode = resolveDisplayDateMode(
+            displayDateKey = selectedDateKey,
+            firstExamDate = state.firstExamDate,
+            lastExamDate = state.lastExamDate,
+            allPapers = state.allClassPapers,
+            nowMillis = nowMillis
+        )
+        return when (mode) {
+            is DisplayDateScheduleMode.ExamMode -> ExamDateViewContent.ExamDay(
+                dateKey = mode.dateKey,
+                isToday = mode.isToday,
+                featuredPapers = mode.papersOnDate,
+                remainingPapers = mode.remainingPapers
+            )
+            is DisplayDateScheduleMode.ClassMode -> ExamDateViewContent.PostExamClassDay(
+                dateKey = mode.dateKey,
+                dayName = mode.dayName,
+                isToday = mode.isToday
             )
         }
-
-        val isToday = selectedDateKey == todayDate
-        val dayPapers = state.allClassPapers.filter { it.paper.date == selectedDateKey }
-        val remaining = state.allClassPapers.filter { it.paper.date > selectedDateKey }
-
-        return ExamDateViewContent.ExamDay(
-            dateKey = selectedDateKey,
-            isToday = isToday,
-            featuredPapers = dayPapers,
-            remainingPapers = remaining
-        )
     }
 
     /**
-     * Builds the Home Day Strip during active exams:
-     * Shows Mon-Fri exam dates (plus Sat/Sun inside the exam period if a paper is scheduled or if today is Sat/Sun)
-     * and continues seamlessly into post-exam class days (Monday-Friday only, never showing Sat/Sun as class days).
+     * Determines whether a weekend date (Saturday or Sunday) should be visible in the Home date selector:
+     * - Inside the exam period: ONLY if the selected class or teacher actually has a paper on [dateKey].
+     * - Outside the exam period: ONLY if the selected class or teacher actually has a lecture on that day.
      */
-    fun buildExamDayStrip(
-        papers: List<ExamPaper>,
-        todayDate: String,
-        firstExamDate: String,
-        lastExamDate: String
-    ): List<ExamDayStripItem> {
-        val examDateSet = papers.map { it.date }.toSet()
-        val startRef = if (todayDate < firstExamDate) firstExamDate else todayDate
-        val startCal = mondayOfWeek(startRef) ?: return emptyList()
-        val firstClassAfter = firstClassDayAfter(lastExamDate) ?: lastExamDate
-        val endCal = fridayOfWeek(firstClassAfter) ?: fridayOfWeek(lastExamDate) ?: return emptyList()
+    fun shouldShowWeekendDate(
+        dateKey: String,
+        firstExamDate: String?,
+        lastExamDate: String?,
+        paperDateKeys: Set<String>,
+        hasLectureOnDay: (String) -> Boolean
+    ): Boolean {
+        val dayName = dayNameForDate(dateKey)
+        if (dayName != "Saturday" && dayName != "Sunday") return true
+        return if (isDateInExamPeriod(dateKey, firstExamDate, lastExamDate)) {
+            dateKey in paperDateKeys
+        } else {
+            hasLectureOnDay(dayName)
+        }
+    }
 
-        // Ensure endCal covers at least Friday of startCal's week, the last exam date itself,
-        // and the Friday of the week where classes resume after exams.
-        val minEnd = (startCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 4) }
-        val lastExamMs = toKarachiMillis(lastExamDate, "12:00")
-        val lastExamCal = if (lastExamMs > 0L) ScheduleClock.getKarachiCalendar(lastExamMs) else endCal
-        val finalEndCal = listOf(endCal, minEnd, lastExamCal).maxBy { it.timeInMillis }
+    /**
+     * Resolves the default selected date ("yyyy-MM-dd") on the Home screen:
+     * - Monday to Friday: today's date.
+     * - Saturday or Sunday WITH a scheduled lecture (normal week) or exam paper (during exams): today's date.
+     * - Free Saturday or Sunday (no lecture and no paper): the coming Monday.
+     */
+    fun resolveHomeDefaultDateKey(
+        todayDateKey: String,
+        firstExamDate: String?,
+        lastExamDate: String?,
+        paperDateKeys: Set<String>,
+        hasLectureOnDay: (String) -> Boolean
+    ): String {
+        val todayDay = dayNameForDate(todayDateKey)
+        val isWeekend = todayDay == "Saturday" || todayDay == "Sunday"
+        if (!isWeekend) return todayDateKey
+        val showToday = shouldShowWeekendDate(
+            dateKey = todayDateKey,
+            firstExamDate = firstExamDate,
+            lastExamDate = lastExamDate,
+            paperDateKeys = paperDateKeys,
+            hasLectureOnDay = hasLectureOnDay
+        )
+        if (showToday) return todayDateKey
+        return nextTeachingWeekdayAfter(todayDateKey) ?: todayDateKey
+    }
+
+    /**
+     * Builds the single-week fixed-row Home date selector for the week containing [selectedDateKey]
+     * (or the default selected date when [selectedDateKey] is null).
+     *
+     * Rules:
+     * - Shows one week at a time (Monday to Friday of the selected day's week).
+     * - Includes Saturday or Sunday ONLY if the selected class or teacher has a lecture on that day
+     *   in normal weeks, or a paper on that date during exams.
+     * - On a free weekend (Saturday/Sunday with no lecture or paper), [HomeWeekStrip.defaultSelectedDateKey]
+     *   is the coming Monday and the coming week is returned.
+     */
+    fun buildHomeWeekStrip(
+        todayDateKey: String,
+        selectedDateKey: String? = null,
+        firstExamDate: String?,
+        lastExamDate: String?,
+        paperDateKeys: Set<String>,
+        hasLectureOnDay: (String) -> Boolean,
+        isHolidayOnDate: (String) -> Boolean = { false }
+    ): HomeWeekStrip {
+        val defaultDateKey = resolveHomeDefaultDateKey(
+            todayDateKey = todayDateKey,
+            firstExamDate = firstExamDate,
+            lastExamDate = lastExamDate,
+            paperDateKeys = paperDateKeys,
+            hasLectureOnDay = hasLectureOnDay
+        )
+        val anchorDateKey = selectedDateKey?.takeIf { it.isNotBlank() } ?: defaultDateKey
+        val mondayCal = mondayOfWeek(anchorDateKey) ?: return HomeWeekStrip(defaultDateKey, emptyList())
 
         val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = KARACHI_TZ }
         val dayNameFmt = SimpleDateFormat("EEEE", Locale.US).apply { timeZone = KARACHI_TZ }
@@ -447,49 +637,68 @@ object ExamScheduleEngine {
         val monthShortFmt = SimpleDateFormat("MMM", Locale.US).apply { timeZone = KARACHI_TZ }
 
         val items = mutableListOf<ExamDayStripItem>()
-        val cursor = startCal.clone() as Calendar
-        var prevMonth = -1
-        var guard = 0
-        while (cursor.timeInMillis <= finalEndCal.timeInMillis && guard < 56) {
-            guard++
-            val dateKey = dateFmt.format(cursor.time)
-            val dow = cursor.get(Calendar.DAY_OF_WEEK)
-            val isWeekend = dow == Calendar.SATURDAY || dow == Calendar.SUNDAY
-            val isPostExam = dateKey > lastExamDate
-            val isInsideExamPeriod = dateKey >= firstExamDate && dateKey <= lastExamDate
-            val hasExam = dateKey in examDateSet
-            val isToday = dateKey == todayDate
-
-            // After exams: Mon-Fri class days only (never show Sat/Sun as class days).
-            // Inside exam period [firstExamDate..lastExamDate]: include all days (including Sat/Sun)
-            // so students can view any day in the exam window and see remaining papers below it.
-            val shouldInclude = when {
-                isPostExam -> !isWeekend
-                isInsideExamPeriod -> true
-                else -> !isWeekend || hasExam || isToday
-            }
-
-            if (shouldInclude) {
-                val month = cursor.get(Calendar.MONTH)
-                val showMonthBadge = prevMonth != -1 && month != prevMonth
-                prevMonth = month
-                items.add(
-                    ExamDayStripItem(
-                        dateKey = dateKey,
-                        dayName = dayNameFmt.format(cursor.time),
-                        shortDayName = shortDayFmt.format(cursor.time),
-                        dayOfMonth = cursor.get(Calendar.DAY_OF_MONTH),
-                        monthShort = monthShortFmt.format(cursor.time),
-                        isToday = isToday,
-                        hasExam = hasExam,
-                        showMonthBadge = showMonthBadge,
-                        isPostExamClassDay = isPostExam
-                    )
+        for (offset in 0..6) {
+            val dayCal = (mondayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, offset) }
+            val dateKey = dateFmt.format(dayCal.time)
+            val dayName = dayNameFmt.format(dayCal.time)
+            val isWeekend = offset >= 5
+            if (isWeekend && !shouldShowWeekendDate(
+                    dateKey = dateKey,
+                    firstExamDate = firstExamDate,
+                    lastExamDate = lastExamDate,
+                    paperDateKeys = paperDateKeys,
+                    hasLectureOnDay = hasLectureOnDay
                 )
+            ) {
+                continue
             }
-            cursor.add(Calendar.DAY_OF_YEAR, 1)
+            val isInExamPeriod = isDateInExamPeriod(dateKey, firstExamDate, lastExamDate)
+            val isPostExam = !lastExamDate.isNullOrBlank() && dateKey > lastExamDate
+            val hasExam = dateKey in paperDateKeys
+            val isHoliday = !isInExamPeriod && isHolidayOnDate(dateKey)
+            items.add(
+                ExamDayStripItem(
+                    dateKey = dateKey,
+                    dayName = dayName,
+                    shortDayName = shortDayFmt.format(dayCal.time),
+                    dayOfMonth = dayCal.get(Calendar.DAY_OF_MONTH),
+                    monthShort = monthShortFmt.format(dayCal.time),
+                    isToday = dateKey == todayDateKey,
+                    hasExam = hasExam,
+                    showMonthBadge = false,
+                    isPostExamClassDay = isPostExam,
+                    isHoliday = isHoliday
+                )
+            )
         }
-        return items
+        return HomeWeekStrip(
+            defaultSelectedDateKey = defaultDateKey,
+            items = items
+        )
+    }
+
+    /**
+     * Builds the single-week Home Day Strip during active exams:
+     * Shows one week at a time (same week as [selectedDateKey], or coming week on a free weekend),
+     * always showing Mon-Fri and showing Saturday/Sunday only if a paper is scheduled on that date.
+     */
+    fun buildExamDayStrip(
+        papers: List<ExamPaper>,
+        todayDate: String,
+        firstExamDate: String,
+        lastExamDate: String,
+        selectedDateKey: String? = null
+    ): List<ExamDayStripItem> {
+        val paperDateSet = papers.map { it.date }.toSet()
+        val effectiveSelected = selectedDateKey ?: if (todayDate < firstExamDate) firstExamDate else null
+        return buildHomeWeekStrip(
+            todayDateKey = todayDate,
+            selectedDateKey = effectiveSelected,
+            firstExamDate = firstExamDate,
+            lastExamDate = lastExamDate,
+            paperDateKeys = paperDateSet,
+            hasLectureOnDay = { false }
+        ).items
     }
 
     private fun mondayOfWeek(dateStr: String): Calendar? {
@@ -860,26 +1069,26 @@ object ExamScheduleEngine {
         selectedDateKey: String,
         nowMillis: Long = nowMillis()
     ): ExamDateViewContent {
-        val todayDate = ScheduleClock.getKarachiDateKey(nowMillis)
-        val lastExam = state.lastExamDate
-        if (lastExam != null && selectedDateKey > lastExam) {
-            return ExamDateViewContent.PostExamClassDay(
-                dateKey = selectedDateKey,
-                dayName = dayNameForDate(selectedDateKey),
-                isToday = selectedDateKey == todayDate
+        val mode = resolveDisplayDateMode(
+            displayDateKey = selectedDateKey,
+            firstExamDate = state.firstExamDate,
+            lastExamDate = state.lastExamDate,
+            allPapers = state.allTeacherPapers,
+            nowMillis = nowMillis
+        )
+        return when (mode) {
+            is DisplayDateScheduleMode.ExamMode -> ExamDateViewContent.ExamDay(
+                dateKey = mode.dateKey,
+                isToday = mode.isToday,
+                featuredPapers = mode.papersOnDate,
+                remainingPapers = mode.remainingPapers
+            )
+            is DisplayDateScheduleMode.ClassMode -> ExamDateViewContent.PostExamClassDay(
+                dateKey = mode.dateKey,
+                dayName = mode.dayName,
+                isToday = mode.isToday
             )
         }
-
-        val isToday = selectedDateKey == todayDate
-        val dayPapers = state.allTeacherPapers.filter { it.paper.date == selectedDateKey }
-        val remaining = state.allTeacherPapers.filter { it.paper.date > selectedDateKey }
-
-        return ExamDateViewContent.ExamDay(
-            dateKey = selectedDateKey,
-            isToday = isToday,
-            featuredPapers = dayPapers,
-            remainingPapers = remaining
-        )
     }
 
     /**

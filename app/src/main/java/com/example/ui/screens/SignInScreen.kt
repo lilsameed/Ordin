@@ -843,7 +843,7 @@ private fun SegmentedTab(
             style = MaterialTheme.typography.labelLarge.copy(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             ),
-            color = if (selected) colors.text else colors.muted
+            color = if (selected) colors.segmentActiveText else colors.muted
         )
     }
 }

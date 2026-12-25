@@ -130,7 +130,7 @@ fun TUTimetableTheme(
     )
 
     val rippleConfiguration = RippleConfiguration(
-        color = if (darkTheme) Color.White else Color.Black,
+        color = appColors.ripple,
         rippleAlpha = if (darkTheme) {
             RippleAlpha(
                 draggedAlpha = 0.16f,

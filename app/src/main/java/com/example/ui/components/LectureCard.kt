@@ -166,7 +166,7 @@ fun LectureCard(
                     if (isHappeningNow) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = colors.accent,
+                            color = colors.badgeBg,
                             modifier = Modifier
                                 .align(Alignment.CenterVertically)
                                 .testTag("happening_now_badge")
@@ -175,7 +175,7 @@ fun LectureCard(
                                 text = "Now",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = colors.onAccent,
+                                color = colors.badgeText,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
@@ -344,14 +344,14 @@ fun TeacherLectureRow(
                     if (isHappeningNow) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = colors.accent,
+                            color = colors.badgeBg,
                             modifier = Modifier.align(Alignment.CenterVertically)
                         ) {
                             Text(
                                 text = "Now",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = colors.onAccent,
+                                color = colors.badgeText,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)

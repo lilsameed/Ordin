@@ -10,8 +10,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Resizable Ordin Home Screen Widget provider (4x2 Compact Next-Up <-> 4x4 Full Day).
- * Uses goAsync() so Room/SharedPreferences reads finish cleanly off the main thread.
+ * Freely resizable Ordin Home Screen Widget provider (2x1 up to max phone size).
+ * Passes live newOptions immediately on resize and uses goAsync() so storage reads
+ * complete cleanly off the main thread.
  */
 class OrdinWidgetProvider : AppWidgetProvider() {
 
@@ -20,7 +21,7 @@ class OrdinWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        runWidgetUpdate(context, appWidgetIds)
+        runWidgetUpdate(context, appWidgetIds, emptyMap())
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -29,7 +30,7 @@ class OrdinWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle
     ) {
-        runWidgetUpdate(context, intArrayOf(appWidgetId))
+        runWidgetUpdate(context, intArrayOf(appWidgetId), mapOf(appWidgetId to newOptions))
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -39,7 +40,7 @@ class OrdinWidgetProvider : AppWidgetProvider() {
             intent.action == Intent.ACTION_TIMEZONE_CHANGED ||
             intent.action == Intent.ACTION_DATE_CHANGED
         ) {
-            runWidgetUpdate(context, null)
+            runWidgetUpdate(context, null, emptyMap())
         }
     }
 
@@ -48,12 +49,16 @@ class OrdinWidgetProvider : AppWidgetProvider() {
         OrdinWidgetUpdater.cancelScheduledRefresh(context)
     }
 
-    private fun runWidgetUpdate(context: Context, widgetIds: IntArray?) {
+    private fun runWidgetUpdate(
+        context: Context,
+        widgetIds: IntArray?,
+        optionsOverrides: Map<Int, Bundle>
+    ) {
         val pendingResult = goAsync()
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                OrdinWidgetUpdater.updateAllSync(appContext, widgetIds)
+                OrdinWidgetUpdater.updateAllSync(appContext, widgetIds, optionsOverrides)
             } catch (_: Exception) {
                 // Keep widget resilient even if storage is initializing
             } finally {

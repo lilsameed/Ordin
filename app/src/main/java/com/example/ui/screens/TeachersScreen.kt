@@ -338,6 +338,14 @@ private fun TeacherDetailView(
         var selectedExamDateKey by remember(teacher.key, todayDateKey) { mutableStateOf<String?>(null) }
         var showFullDateSheet by remember(teacher.key) { mutableStateOf(false) }
         var dragAccumulated by remember { mutableStateOf(0f) }
+        val defaultExamDateKey = remember(teacherExamState.dayStripItems, todayDateKey) {
+            teacherExamState.dayStripItems.firstOrNull { it.isToday }?.dateKey
+                ?: teacherExamState.dayStripItems.firstOrNull()?.dateKey
+                ?: todayDateKey
+        }
+        val effectiveExamDateKey = selectedExamDateKey
+            ?.takeIf { key -> teacherExamState.dayStripItems.any { it.dateKey == key } }
+            ?: defaultExamDateKey
 
         fun buildTeacherExamShareText(): String {
             val sb = StringBuilder()
@@ -362,14 +370,13 @@ private fun TeacherDetailView(
             modifier = modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp)
-                .pointerInput(teacherExamState.dayStripItems, selectedExamDateKey, todayDateKey) {
+                .pointerInput(teacherExamState.dayStripItems, effectiveExamDateKey, defaultExamDateKey) {
                     detectHorizontalDragGestures(
                         onDragStart = { dragAccumulated = 0f },
                         onHorizontalDrag = { _, dragAmount -> dragAccumulated += dragAmount },
                         onDragEnd = {
                             if (teacherExamState.dayStripItems.isNotEmpty()) {
-                                val currentKey = selectedExamDateKey ?: todayDateKey
-                                val currentIdx = teacherExamState.dayStripItems.indexOfFirst { it.dateKey == currentKey }
+                                val currentIdx = teacherExamState.dayStripItems.indexOfFirst { it.dateKey == effectiveExamDateKey }
                                 if (currentIdx >= 0) {
                                     val nextKey = when {
                                         dragAccumulated < -90f && currentIdx < teacherExamState.dayStripItems.lastIndex ->
@@ -379,7 +386,7 @@ private fun TeacherDetailView(
                                         else -> null
                                     }
                                     if (nextKey != null) {
-                                        selectedExamDateKey = if (nextKey == todayDateKey) null else nextKey
+                                        selectedExamDateKey = if (nextKey == defaultExamDateKey) null else nextKey
                                     }
                                 }
                             }
@@ -454,9 +461,9 @@ private fun TeacherDetailView(
 
             ExamDayStripCard(
                 items = teacherExamState.dayStripItems,
-                selectedDateKey = selectedExamDateKey,
+                selectedDateKey = effectiveExamDateKey,
                 onDateSelected = { clickedKey ->
-                    selectedExamDateKey = if (clickedKey == todayDateKey) null else clickedKey
+                    selectedExamDateKey = if (clickedKey == defaultExamDateKey) null else clickedKey
                 }
             )
 
@@ -464,7 +471,7 @@ private fun TeacherDetailView(
 
             TeacherActiveExamBody(
                 teacherExamState = teacherExamState,
-                selectedExamDateKey = selectedExamDateKey,
+                selectedExamDateKey = effectiveExamDateKey,
                 todayDateKey = todayDateKey,
                 nowMillis = nowMillis,
                 scheduleByDay = scheduleByDay,

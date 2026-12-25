@@ -97,8 +97,8 @@ fun ExamCountdownCard(
     val colors = AppTheme.colors
     Surface(
         shape = RoundedCornerShape(AppRadius.card),
-        color = colors.surface2,
-        border = BorderStroke(1.dp, colors.line),
+        color = colors.highlightBg,
+        border = BorderStroke(1.dp, colors.highlightBorder),
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 64.dp)
@@ -177,9 +177,8 @@ fun ExamCountdownCard(
 }
 
 /**
- * Exam Day Strip shown during active exams:
- * Displays current week plus following week when exams continue into it,
- * with a dot marker under every exam date. Tapping a date filters to that day's papers.
+ * Fixed single-week exam day strip delegating directly to [HomeDateStripCard] so the date
+ * selector during exams has the exact same layout, size, fixed row, and behavior as normal days.
  */
 @Composable
 fun ExamDayStripCard(
@@ -189,109 +188,16 @@ fun ExamDayStripCard(
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
-    val colors = AppTheme.colors
-    val listState = rememberLazyListState()
+    val effectiveSelectedKey = selectedDateKey?.takeIf { key -> items.any { it.dateKey == key } }
+        ?: items.firstOrNull { it.isToday }?.dateKey
+        ?: items.first().dateKey
 
-    val focusIndex = items.indexOfFirst {
-        if (selectedDateKey != null) it.dateKey == selectedDateKey else it.isToday
-    }.coerceAtLeast(0)
-
-    val todayKey = items.firstOrNull { it.isToday }?.dateKey
-    LaunchedEffect(items.firstOrNull()?.dateKey, todayKey) {
-        if (focusIndex > 2) {
-            listState.scrollToItem((focusIndex - 1).coerceAtLeast(0))
-        }
-    }
-
-    Surface(
-        shape = RoundedCornerShape(AppRadius.card),
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.line),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("exam_day_strip")
-    ) {
-        LazyRow(
-            state = listState,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            items(items, key = { it.dateKey }) { item ->
-                val isSelected = selectedDateKey == item.dateKey
-                val bgColor = if (isSelected) colors.primary else Color.Transparent
-                val borderColor = when {
-                    isSelected -> Color.Transparent
-                    item.isToday -> colors.accent
-                    else -> Color.Transparent
-                }
-                val topLabelColor = when {
-                    isSelected -> colors.onPrimary
-                    item.isToday -> colors.accentText
-                    else -> colors.muted
-                }
-                val dateNumColor = when {
-                    isSelected -> colors.onPrimary
-                    item.isToday -> colors.accentText
-                    else -> colors.text
-                }
-                val dotColor = if (isSelected) colors.onPrimary else colors.indicator
-
-                Box(
-                    modifier = Modifier
-                        .width(58.dp)
-                        .height(64.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(bgColor)
-                        .border(
-                            width = if (borderColor != Color.Transparent) 1.5.dp else 0.dp,
-                            color = borderColor,
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        .clickable(role = Role.Tab) { onDateSelected(item.dateKey) }
-                        .semantics { selected = isSelected }
-                        .testTag("exam_day_item_${item.dateKey}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = when {
-                                item.isToday -> "Today"
-                                item.showMonthBadge -> item.monthShort
-                                else -> item.shortDayName
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            fontWeight = if (item.isToday || isSelected || item.showMonthBadge) {
-                                FontWeight.SemiBold
-                            } else {
-                                FontWeight.Medium
-                            },
-                            color = topLabelColor,
-                            maxLines = 1
-                        )
-                        Spacer(modifier = Modifier.height(1.dp))
-                        Text(
-                            text = String.format(Locale.US, "%d", item.dayOfMonth),
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                            fontWeight = if (isSelected || item.isToday) FontWeight.SemiBold else FontWeight.Medium,
-                            color = dateNumColor
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(if (item.hasExam) dotColor else Color.Transparent)
-                        )
-                    }
-                }
-            }
-        }
-    }
+    HomeDateStripCard(
+        items = items,
+        selectedDateKey = effectiveSelectedKey,
+        onDateSelected = { onDateSelected(it.dateKey) },
+        modifier = modifier.testTag("exam_day_strip")
+    )
 }
 
 /**
@@ -307,9 +213,9 @@ fun NextExamHeroCard(
     modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
-    val fg = colors.onInverseSurface
-    val fgMuted = colors.onInverseSurface.copy(alpha = 0.72f)
-    val fgAccent = colors.inverseAccent
+    val fg = colors.heroText
+    val fgMuted = colors.heroMuted
+    val fgAccent = colors.heroAccent
     val paper = paperDisplay.paper
 
     val isTodayPaper = paper.date == ScheduleClock.getKarachiDateKey(nowMillis)
@@ -338,7 +244,8 @@ fun NextExamHeroCard(
     val is24Hour = LocalIs24HourFormat.current
     Surface(
         shape = RoundedCornerShape(AppRadius.card),
-        color = colors.inverseSurface,
+        color = colors.heroBg,
+        border = if (colors.heroBorder != Color.Transparent) BorderStroke(1.dp, colors.heroBorder) else null,
         modifier = modifier
             .fillMaxWidth()
             .testTag("next_exam_hero_card")
@@ -355,7 +262,7 @@ fun NextExamHeroCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(AppRadius.chip),
-                    color = fgAccent,
+                    color = colors.heroBadgeBg,
                     modifier = Modifier.testTag("exam_hero_tag")
                 ) {
                     Text(
@@ -364,7 +271,7 @@ fun NextExamHeroCard(
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp
                         ),
-                        color = colors.inverseSurface,
+                        color = colors.heroBadgeText,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                     )
                 }
@@ -458,14 +365,14 @@ fun NextExamHeroCard(
                         .fillMaxWidth()
                         .height(4.dp)
                         .clip(RoundedCornerShape(100.dp))
-                        .background(fg.copy(alpha = 0.25f))
+                        .background(colors.heroProgressTrack)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(progress)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(100.dp))
-                            .background(fgAccent)
+                            .background(colors.heroAccent)
                     )
                 }
             }
@@ -474,7 +381,7 @@ fun NextExamHeroCard(
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = fg.copy(alpha = 0.10f),
+                    color = colors.heroSubtleSurface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("next_exam_starred_note")
@@ -528,7 +435,8 @@ fun NoPaperOnDayCard(
     dateLabel: String,
     isToday: Boolean,
     onViewFullDateSheet: () -> Unit,
-    title: String = "No paper on this day",
+    title: String = "No paper today",
+    nextPaper: ExamPaperDisplay? = null,
     showViewFullDateSheet: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -582,6 +490,18 @@ fun NoPaperOnDayCard(
                 modifier = Modifier.testTag("no_paper_on_day_title")
             )
 
+            if (nextPaper != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Next paper: ${nextPaper.paper.title} · ${nextPaper.dateLabel}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("no_paper_next_paper_summary")
+                )
+            }
+
             if (showViewFullDateSheet) {
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -625,8 +545,8 @@ fun ClassesResumeBannerCard(
     val colors = AppTheme.colors
     Surface(
         shape = RoundedCornerShape(AppRadius.card),
-        color = colors.surface2,
-        border = BorderStroke(1.dp, colors.line),
+        color = colors.highlightBg,
+        border = BorderStroke(1.dp, colors.highlightBorder),
         modifier = modifier
             .fillMaxWidth()
             .testTag("classes_resume_banner")
