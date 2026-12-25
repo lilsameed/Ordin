@@ -131,3 +131,101 @@ export function validatePasswordChange({ currentPassword, newPassword, confirmPa
   }
   return { valid: true, error: "" };
 }
+
+// --- Failed login rate limiting (progressive cooldown after repeated failures) ---
+export const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+export const BASE_LOGIN_LOCKOUT_MS = 60 * 1000;
+export const MAX_LOGIN_LOCKOUT_MS = 5 * 60 * 1000;
+
+export function createLoginAttemptTracker(options = {}) {
+  const maxAttempts = Number(options.maxAttempts) || MAX_FAILED_LOGIN_ATTEMPTS;
+  const baseLockoutMs = Number(options.baseLockoutMs) || BASE_LOGIN_LOCKOUT_MS;
+  const maxLockoutMs = Number(options.maxLockoutMs) || MAX_LOGIN_LOCKOUT_MS;
+  let failedCount = 0;
+  let lockoutCount = 0;
+  let lockedUntilMs = 0;
+
+  return {
+    getLockoutRemainingMs(now = Date.now()) {
+      return Math.max(0, lockedUntilMs - now);
+    },
+    isLocked(now = Date.now()) {
+      return now < lockedUntilMs;
+    },
+    getFailedCount() {
+      return failedCount;
+    },
+    recordFailure(now = Date.now()) {
+      if (now < lockedUntilMs) {
+        return { locked: true, remainingMs: lockedUntilMs - now, failedCount };
+      }
+      failedCount += 1;
+      if (failedCount >= maxAttempts) {
+        lockoutCount += 1;
+        const duration = Math.min(maxLockoutMs, baseLockoutMs * Math.pow(2, lockoutCount - 1));
+        lockedUntilMs = now + duration;
+        failedCount = 0;
+        return { locked: true, remainingMs: duration, failedCount: maxAttempts };
+      }
+      return {
+        locked: false,
+        remainingMs: 0,
+        failedCount,
+        remainingAttempts: maxAttempts - failedCount
+      };
+    },
+    recordSuccess() {
+      failedCount = 0;
+      lockoutCount = 0;
+      lockedUntilMs = 0;
+    }
+  };
+}
+
+// --- Upload file validation (extension, size, MIME type, filename safety) ---
+const ALLOWED_UPLOAD_EXTENSIONS = [".xlsx", ".csv"];
+const BLOCKED_MIME_PREFIXES = ["text/html", "application/javascript", "text/javascript", "image/", "video/", "audio/", "application/x-msdownload", "application/x-sh"];
+
+export function validateUploadFileMeta(file, maxBytes = 10 * 1024 * 1024) {
+  if (!file || typeof file !== "object") {
+    return { valid: false, error: "Please select a valid .xlsx or .csv file." };
+  }
+  const name = String(file.name || "").trim();
+  if (!name || name.length > 240 || /[\u0000-\u001f<>:"|?*]/.test(name)) {
+    return { valid: false, error: "Invalid file name. Please rename the file and try again." };
+  }
+  const lower = name.toLowerCase();
+  const hasAllowedExt = ALLOWED_UPLOAD_EXTENSIONS.some((ext) => lower.endsWith(ext));
+  if (!hasAllowedExt) {
+    return { valid: false, error: `Unsupported file "${name}". Only .xlsx and .csv files are allowed.` };
+  }
+  const size = Number(file.size ?? 0);
+  if (!Number.isFinite(size) || size <= 0) {
+    return { valid: false, error: "This file is empty. Please upload a valid spreadsheet with rows." };
+  }
+  if (size > maxBytes) {
+    const mb = Math.round(maxBytes / (1024 * 1024));
+    return { valid: false, error: `File is too large (max ${mb} MB allowed).` };
+  }
+  const mime = String(file.type || "").trim().toLowerCase();
+  if (mime && BLOCKED_MIME_PREFIXES.some((prefix) => mime.startsWith(prefix))) {
+    return { valid: false, error: "Unsupported file type detected. Please upload a real .xlsx or .csv file." };
+  }
+  return { valid: true, error: "" };
+}
+
+// --- 30-day Trash retention helpers ---
+export function isTrashItemRecoverable(item, now = Date.now()) {
+  if (!item || typeof item !== "object") return false;
+  const exp = Number(item.expiresAtMillis || 0);
+  return Number.isFinite(exp) && exp > now;
+}
+
+export function formatTrashDaysLeft(expiresAtMillis, now = Date.now()) {
+  const diff = Number(expiresAtMillis || 0) - now;
+  if (!Number.isFinite(diff) || diff <= 0) return "Expired";
+  const days = Math.ceil(diff / (24 * 60 * 60 * 1000));
+  if (days <= 1) return "1 day left";
+  return `${days} days left`;
+}
+

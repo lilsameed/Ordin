@@ -1009,10 +1009,10 @@ export function listPublishedClasses(facultyId, kind, liveDoc) {
   return items.sort(sortClasses);
 }
 
-export function deleteClassFromTimetableDoc(
+export function deleteClassesFromTimetableDoc(
   facultyId,
   liveDoc,
-  targetClassKey,
+  targetClassKeys,
   { publishedBy = "", updatedAtMillis = Date.now() } = {}
 ) {
   const faculty = getFacultyById(facultyId);
@@ -1021,43 +1021,87 @@ export function deleteClassFromTimetableDoc(
     throw new Error("No published timetable found for this faculty.");
   }
 
-  const liveMap = getLiveTimetableClassMap(liveDoc.timetableData, faculty);
-  const target = liveMap.get(targetClassKey);
-  if (!target) {
-    throw new Error("Selected class was not found in the published timetable.");
+  const keys = [...new Set(Array.isArray(targetClassKeys) ? targetClassKeys : [targetClassKeys])].filter(Boolean);
+  if (keys.length === 0) {
+    throw new Error("Please select at least one class to delete.");
   }
 
-  const deletedClass = {
-    key: target.key,
-    facultyId: faculty.id,
-    facultyName: faculty.name,
-    department: target.department,
-    program: target.program,
-    semester: target.semester,
-    section: target.section,
-    entryCount: (target.entries || []).length,
-    entryUnit: "lectures"
-  };
+  const liveMap = getLiveTimetableClassMap(liveDoc.timetableData, faculty);
+  const deletedClasses = [];
+  const deletedSnapshots = [];
 
-  if (liveMap.size <= 1) {
-    return { deletedClass, deletedAll: true, nextPayload: null };
+  for (const key of keys) {
+    const target = liveMap.get(key);
+    if (!target) continue;
+    deletedClasses.push({
+      key: target.key,
+      facultyId: faculty.id,
+      facultyName: faculty.name,
+      department: target.department,
+      program: target.program,
+      semester: target.semester,
+      section: target.section,
+      entryCount: (target.entries || []).length,
+      entryUnit: "lectures"
+    });
+    deletedSnapshots.push({
+      key: target.key,
+      legacyId: target.legacyId || null,
+      department: target.department,
+      program: target.program,
+      programDisplay: target.programDisplay || target.program,
+      semester: target.semester,
+      section: target.section,
+      shift: target.shift || deriveShift(target.section),
+      entries: target.entries || []
+    });
+  }
+
+  if (deletedClasses.length === 0) {
+    throw new Error("Selected classes were not found in the published timetable.");
+  }
+
+  const deletedAll = deletedClasses.length >= liveMap.size;
+  if (deletedAll) {
+    return {
+      deletedClasses,
+      deletedClass: deletedClasses[0],
+      deletedSnapshots,
+      deletedAll: true,
+      nextPayload: null
+    };
   }
 
   const nextPayload = buildFacultyTimetablePayload(facultyId, [], liveDoc.timetableData, {
-    removedClassKeys: [targetClassKey],
+    removedClassKeys: deletedClasses.map((c) => c.key),
     nextVersion: nextVersionString(liveDoc.version || liveDoc.timetableData?.meta?.version, false),
     sourceFileName: liveDoc.sourceFileName || "",
     publishedBy,
     updatedAtMillis
   });
 
-  return { deletedClass, deletedAll: false, nextPayload };
+  return {
+    deletedClasses,
+    deletedClass: deletedClasses[0],
+    deletedSnapshots,
+    deletedAll: false,
+    nextPayload
+  };
 }
 
-export function deleteClassFromExamDoc(
+export function deleteClassFromTimetableDoc(
   facultyId,
   liveDoc,
   targetClassKey,
+  options = {}
+) {
+  return deleteClassesFromTimetableDoc(facultyId, liveDoc, [targetClassKey], options);
+}
+
+export function deleteClassesFromExamDoc(
+  facultyId,
+  liveDoc,
+  targetClassKeys,
   { publishedBy = "", updatedAtMillis = Date.now() } = {}
 ) {
   const faculty = getFacultyById(facultyId);
@@ -1066,31 +1110,58 @@ export function deleteClassFromExamDoc(
     throw new Error("No published exam date sheet found for this faculty.");
   }
 
-  const liveMap = getLiveExamClassMap(liveDoc.examData, faculty);
-  const target = liveMap.get(targetClassKey);
-  if (!target) {
-    throw new Error("Selected class was not found in the published exam date sheet.");
+  const keys = [...new Set(Array.isArray(targetClassKeys) ? targetClassKeys : [targetClassKeys])].filter(Boolean);
+  if (keys.length === 0) {
+    throw new Error("Please select at least one class to delete.");
   }
 
-  const deletedClass = {
-    key: target.key,
-    facultyId: faculty.id,
-    facultyName: faculty.name,
-    department: target.department,
-    program: target.program,
-    semester: target.semester,
-    section: target.section,
-    entryCount: (target.papers || []).length,
-    entryUnit: "papers"
-  };
+  const liveMap = getLiveExamClassMap(liveDoc.examData, faculty);
+  const deletedClasses = [];
+  const deletedSnapshots = [];
 
-  if (liveMap.size <= 1) {
-    return { deletedClass, deletedAll: true, nextPayload: null };
+  for (const key of keys) {
+    const target = liveMap.get(key);
+    if (!target) continue;
+    deletedClasses.push({
+      key: target.key,
+      facultyId: faculty.id,
+      facultyName: faculty.name,
+      department: target.department,
+      program: target.program,
+      semester: target.semester,
+      section: target.section,
+      entryCount: (target.papers || []).length,
+      entryUnit: "papers"
+    });
+    deletedSnapshots.push({
+      key: target.key,
+      department: target.department,
+      program: target.program,
+      semester: target.semester,
+      section: target.section,
+      room: target.room || null,
+      papers: target.papers || []
+    });
+  }
+
+  if (deletedClasses.length === 0) {
+    throw new Error("Selected classes were not found in the published exam date sheet.");
+  }
+
+  const deletedAll = deletedClasses.length >= liveMap.size;
+  if (deletedAll) {
+    return {
+      deletedClasses,
+      deletedClass: deletedClasses[0],
+      deletedSnapshots,
+      deletedAll: true,
+      nextPayload: null
+    };
   }
 
   const nextNum = nextNumericVersion(liveDoc.examData);
   const nextPayload = buildFacultyExamPayload(facultyId, [], liveDoc.examData, {
-    removedClassKeys: [targetClassKey],
+    removedClassKeys: deletedClasses.map((c) => c.key),
     nextVersion: `Exam V${nextNum}.0`,
     numericVersion: nextNum,
     examTitle: liveDoc.examData?.title || `${faculty.name} Exam Date Sheet`,
@@ -1100,6 +1171,91 @@ export function deleteClassFromExamDoc(
     updatedAtMillis
   });
 
-  return { deletedClass, deletedAll: false, nextPayload };
+  return {
+    deletedClasses,
+    deletedClass: deletedClasses[0],
+    deletedSnapshots,
+    deletedAll: false,
+    nextPayload
+  };
 }
+
+export function deleteClassFromExamDoc(
+  facultyId,
+  liveDoc,
+  targetClassKey,
+  options = {}
+) {
+  return deleteClassesFromExamDoc(facultyId, liveDoc, [targetClassKey], options);
+}
+
+export function restoreDeletedClassesToTimetableDoc(
+  facultyId,
+  liveDoc,
+  deletedSnapshots,
+  { publishedBy = "", updatedAtMillis = Date.now() } = {}
+) {
+  const faculty = getFacultyById(facultyId);
+  if (!faculty) throw new Error(`Unknown faculty: ${facultyId}`);
+  const snapshots = Array.isArray(deletedSnapshots) ? deletedSnapshots : [];
+  if (snapshots.length === 0) {
+    throw new Error("No deleted classes found in this backup.");
+  }
+
+  const restoredClasses = snapshots.map((snap) => ({
+    key: snap.key || makeClassKey(snap.department, snap.program, snap.semester, snap.section),
+    department: snap.department,
+    program: snap.program,
+    programDisplay: snap.programDisplay || snap.program,
+    semester: Number(snap.semester) || 1,
+    section: snap.section || "R",
+    shift: snap.shift || deriveShift(snap.section || "R"),
+    rows: Array.isArray(snap.entries) ? snap.entries : []
+  }));
+
+  return buildFacultyTimetablePayload(facultyId, restoredClasses, liveDoc?.timetableData || null, {
+    removedClassKeys: [],
+    nextVersion: nextVersionString(liveDoc?.version || liveDoc?.timetableData?.meta?.version, false),
+    sourceFileName: liveDoc?.sourceFileName || "Restored from Trash",
+    publishedBy,
+    updatedAtMillis
+  });
+}
+
+export function restoreDeletedClassesToExamDoc(
+  facultyId,
+  liveDoc,
+  deletedSnapshots,
+  { publishedBy = "", updatedAtMillis = Date.now() } = {}
+) {
+  const faculty = getFacultyById(facultyId);
+  if (!faculty) throw new Error(`Unknown faculty: ${facultyId}`);
+  const snapshots = Array.isArray(deletedSnapshots) ? deletedSnapshots : [];
+  if (snapshots.length === 0) {
+    throw new Error("No deleted exam classes found in this backup.");
+  }
+
+  const restoredClasses = snapshots.map((snap) => ({
+    key: snap.key || makeClassKey(snap.department, snap.program, snap.semester, snap.section),
+    department: snap.department,
+    program: snap.program,
+    semester: Number(snap.semester) || 1,
+    section: snap.section || "R",
+    room: snap.room || null,
+    rows: Array.isArray(snap.papers) ? snap.papers : []
+  }));
+
+  const nextNum = nextNumericVersion(liveDoc?.examData || null);
+  return buildFacultyExamPayload(facultyId, restoredClasses, liveDoc?.examData || null, {
+    removedClassKeys: [],
+    nextVersion: `Exam V${nextNum}.0`,
+    numericVersion: nextNum,
+    examTitle: liveDoc?.examData?.title || `${faculty.name} Exam Date Sheet`,
+    sourceFileName: liveDoc?.sourceFileName || "Restored from Trash",
+    publishedBy,
+    classesContinueDuringExams: Boolean(liveDoc?.classesContinueDuringExams),
+    updatedAtMillis
+  });
+}
+
 

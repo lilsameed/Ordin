@@ -4,15 +4,29 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ordin Admin · Timetable and Exam Publisher</title>
-  <meta name="description" content="Ordin Admin website for publishing university timetables and exam date sheets by faculty." />
+  <meta name="description" content="Ordin Admin website for publishing university timetables, exam date sheets, holidays, campus notices, and reading app suggestions." />
   <link rel="icon" type="image/png" href="./favicon.png" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261225a" />
+  <script>
+    // Apply saved theme immediately before first paint to prevent flash (UI preference only, never auth).
+    (function () {
+      try {
+        var t = localStorage.getItem("ordin_admin_theme");
+        if (t === "dark" || t === "light") {
+          document.documentElement.setAttribute("data-theme", t);
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css?v=20261225b" />
 </head>
 <body>
+  <!-- Floating 3-second Toast Notification Stack -->
+  <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="true"></div>
+
   <div id="bootLoader" class="boot-loader" role="status" aria-live="polite">
     <div class="brand-badge brand-badge-lg">
       <img src="./logo.png" alt="Ordin logo" class="brand-logo" />
@@ -23,6 +37,22 @@
 
   <!-- Sign-in View -->
   <div id="loginView" class="login-page hidden">
+    <button
+      id="loginThemeToggleBtn"
+      type="button"
+      class="icon-btn login-theme-btn"
+      aria-label="Toggle color theme"
+      title="Toggle color theme"
+    >
+      <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+      </svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+      </svg>
+    </button>
+
     <main class="login-card">
       <div class="login-brand">
         <div class="brand-badge brand-badge-lg">
@@ -35,10 +65,11 @@
       </div>
 
       <p class="login-desc">
-        Sign in with your administrator username and password.
+        Sign in with your approved administrator username and password. Sessions do not persist after refresh or closing the tab.
       </p>
 
       <div id="loginError" class="callout callout-error hidden" role="alert"></div>
+      <div id="loginLockoutNote" class="callout callout-warn hidden" role="status"></div>
 
       <form id="loginForm" class="login-form" novalidate>
         <div class="form-row">
@@ -47,7 +78,7 @@
             id="loginUsername"
             type="text"
             class="text-input"
-            autocomplete="username"
+            autocomplete="off"
             autocapitalize="none"
             autocorrect="off"
             spellcheck="false"
@@ -63,7 +94,7 @@
             id="loginPassword"
             type="password"
             class="text-input"
-            autocomplete="current-password"
+            autocomplete="off"
             placeholder="Enter password"
             required
           />
@@ -74,618 +105,786 @@
         </button>
       </form>
 
-      <p class="login-meta">Thal University Bhakkar · Free Spark plan</p>
+      <p class="login-meta">Thal University Bhakkar · Approved admin access only</p>
     </main>
   </div>
 
-  <!-- Authenticated App Shell -->
+  <!-- Authenticated App Shell (Left Sidebar + Main Content) -->
   <div id="appShell" class="app-shell hidden">
-    <header class="site-header">
-      <div class="header-inner">
-        <a href="#/" id="brandHomeLink" class="brand-link" aria-label="Ordin Admin Home">
+    <!-- Compact Mobile Header (shown on small screens) -->
+    <header id="mobileHeader" class="mobile-header">
+      <button id="mobileMenuBtn" type="button" class="icon-btn" aria-label="Open navigation menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+      </button>
+      <span id="mobilePageTitle" class="mobile-page-title">Ordin Admin</span>
+      <button id="mobileThemeToggleBtn" type="button" class="icon-btn" aria-label="Toggle color theme" title="Toggle color theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+      </button>
+    </header>
+
+    <!-- Slide-out Drawer Backdrop on Mobile -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop hidden" aria-hidden="true"></div>
+
+    <!-- Collapsible Left Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-top">
+        <a href="#/timetable" id="brandHomeLink" class="sidebar-brand" aria-label="Ordin Admin Home">
           <div class="brand-badge">
             <img src="./logo.png" alt="Ordin logo" class="brand-logo" />
           </div>
-          <div class="brand-copy">
+          <div class="brand-copy sidebar-label">
             <span class="brand-name">Ordin Admin</span>
-            <span id="headerSubtitle" class="brand-subtitle">Timetable and Exam Publisher</span>
+            <span id="headerSubtitle" class="brand-subtitle">Timetable &amp; Exam Portal</span>
           </div>
         </a>
 
-        <div class="header-actions">
-          <button id="openAdminsBtn" type="button" class="btn btn-outline btn-sm hidden">Admin users</button>
-          <span id="adminUserLabel" class="admin-email"></span>
-          <button id="signOutBtn" type="button" class="btn btn-outline btn-sm">Sign out</button>
+        <div class="sidebar-top-controls">
+          <button
+            id="themeToggleBtn"
+            type="button"
+            class="icon-btn icon-btn-sm"
+            aria-label="Toggle color theme"
+            title="Toggle color theme"
+          >
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </button>
+
+          <button
+            id="sidebarCollapseBtn"
+            type="button"
+            class="icon-btn icon-btn-sm sidebar-collapse-btn"
+            aria-label="Collapse sidebar"
+            title="Collapse sidebar"
+          >
+            <svg class="collapse-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+              <line x1="9" y1="4" x2="9" y2="20"></line>
+              <polyline points="15 9 12 12 15 15"></polyline>
+            </svg>
+          </button>
         </div>
       </div>
-    </header>
 
-    <!-- HOME VIEW: Three tabs (Timetable, Exam Date Sheet, Settings) -->
-    <main id="homeView" class="page-container">
-      <div class="home-top">
-        <div>
-          <h1 id="homeTitle" class="page-title">Faculties</h1>
-          <p id="homeLead" class="page-lead">Choose a schedule type and open a faculty card to upload, preview, or restore a version.</p>
+      <nav class="sidebar-nav" aria-label="Workspace sections">
+        <button id="navInbox" type="button" class="sidebar-nav-item" title="Inbox" aria-label="Inbox">
+          <span class="nav-icon-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline>
+              <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path>
+            </svg>
+            <span id="inboxUnreadBadge" class="unread-badge hidden" aria-label="Unread messages">0</span>
+          </span>
+          <span class="sidebar-label nav-text">Inbox</span>
+        </button>
+
+        <button id="navTimetable" type="button" class="sidebar-nav-item active" title="Timetable" aria-label="Timetable">
+          <span class="nav-icon-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+              <line x1="16" y1="2" x2="16" y2="6"></line>
+              <line x1="8" y1="2" x2="8" y2="6"></line>
+              <line x1="3" y1="10" x2="21" y2="10"></line>
+              <line x1="8" y1="14" x2="16" y2="14"></line>
+              <line x1="8" y1="18" x2="12" y2="18"></line>
+            </svg>
+          </span>
+          <span class="sidebar-label nav-text">Timetable</span>
+        </button>
+
+        <button id="navExams" type="button" class="sidebar-nav-item" title="Exam Date Sheet" aria-label="Exam Date Sheet">
+          <span class="nav-icon-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="8" y1="13" x2="16" y2="13"></line>
+              <line x1="8" y1="17" x2="13" y2="17"></line>
+            </svg>
+          </span>
+          <span class="sidebar-label nav-text">Exam Date Sheet</span>
+        </button>
+
+        <button id="navSettings" type="button" class="sidebar-nav-item" title="Settings" aria-label="Settings">
+          <span class="nav-icon-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </span>
+          <span class="sidebar-label nav-text">Settings</span>
+        </button>
+      </nav>
+
+      <!-- Bottom-left Profile (opens Admin Management) + Sign out right beside it -->
+      <div class="sidebar-footer">
+        <button id="sidebarProfileBtn" type="button" class="sidebar-profile-btn" title="Admin users &amp; account" aria-label="Open admin management and account">
+          <span id="sidebarProfileAvatar" class="profile-avatar" aria-hidden="true">AD</span>
+          <span class="sidebar-label profile-meta">
+            <span id="sidebarProfileName" class="profile-name">Admin</span>
+            <span id="sidebarProfileRole" class="profile-role">Role</span>
+          </span>
+        </button>
+
+        <button id="signOutBtn" type="button" class="icon-btn sidebar-signout-btn" title="Sign out" aria-label="Sign out">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="workspace-main">
+      <!-- INBOX VIEW -->
+      <main id="inboxView" class="page-container hidden">
+        <div class="home-top">
+          <div>
+            <h1 class="page-title">Inbox</h1>
+            <p id="inboxSubtitle" class="page-lead">Suggestions and feedback sent from the Ordin app.</p>
+          </div>
+          <div class="page-top-actions">
+            <button id="inboxRefreshBtn" type="button" class="btn btn-outline btn-sm">Refresh</button>
+          </div>
         </div>
 
-        <nav class="tab-bar" role="tablist" aria-label="Workspace section">
-          <button
-            id="tabTimetable"
-            type="button"
-            role="tab"
-            aria-selected="true"
-            class="tab-btn active"
-          >
-            Timetable
-          </button>
-          <button
-            id="tabExams"
-            type="button"
-            role="tab"
-            aria-selected="false"
-            class="tab-btn"
-          >
-            Exam Date Sheet
-          </button>
-          <button
-            id="tabSettings"
-            type="button"
-            role="tab"
-            aria-selected="false"
-            class="tab-btn"
-          >
-            Settings
-          </button>
-        </nav>
-      </div>
+        <div id="inboxToast" class="callout callout-success hidden" role="status" aria-live="polite"></div>
+        <div id="inboxError" class="callout callout-error hidden" role="alert"></div>
 
-      <div id="homeStatusBanner" class="callout callout-info hidden" role="status"></div>
+        <section class="step-card inbox-card">
+          <div class="inbox-toolbar">
+            <div class="inbox-search-row">
+              <label for="inboxSearchInput" class="sr-only">Search inbox messages</label>
+              <input
+                id="inboxSearchInput"
+                type="search"
+                class="text-input inbox-search-input"
+                placeholder="Search sender, class, subject, or message…"
+              />
 
-      <section id="facultyCardsGrid" class="faculty-grid" aria-label="Faculties list"></section>
-
-      <!-- SETTINGS: CAMPUS NOTICE, LIVE WIDGET PREVIEW & HOLIDAYS (owner and sub admins) -->
-      <section id="settingsPanel" class="settings-panel hidden" aria-label="Settings, campus notice, widget preview, and holidays">
-        <!-- Campus Notice & Live Widget Preview -->
-        <div class="widget-admin-grid">
-          <section class="step-card" id="campusNoticeCard">
-            <div class="step-header">
-              <div class="step-heading">
-                <h2 class="step-title">Campus notice banner</h2>
-                <p class="step-subtitle">Show a short live alert (up to 140 characters) on the Android home screen widget and Home tab.</p>
+              <div class="holiday-mode-toggle" role="radiogroup" aria-label="Filter messages">
+                <button id="inboxFilterAll" type="button" role="radio" aria-checked="true" class="holiday-mode-btn active">All</button>
+                <button id="inboxFilterUnread" type="button" role="radio" aria-checked="false" class="holiday-mode-btn">Unread</button>
+                <button id="inboxFilterRead" type="button" role="radio" aria-checked="false" class="holiday-mode-btn">Read</button>
               </div>
-              <span id="noticeStatusPill" class="pill pill-light">No active notice</span>
             </div>
 
-            <div id="noticeToast" class="callout callout-success hidden" role="status" aria-live="polite"></div>
-            <div id="noticeError" class="callout callout-error hidden" role="alert"></div>
+            <div class="bulk-action-bar">
+              <label class="select-all-label">
+                <input id="inboxSelectAll" type="checkbox" />
+                <span>Select all</span>
+              </label>
+              <span id="inboxSelectedCount" class="bulk-count-text">0 selected</span>
+              <div class="bulk-buttons">
+                <button id="inboxMarkReadBtn" type="button" class="btn btn-outline btn-sm" disabled>Mark read</button>
+                <button id="inboxMarkUnreadBtn" type="button" class="btn btn-outline btn-sm" disabled>Mark unread</button>
+                <button id="inboxDeleteSelectedBtn" type="button" class="btn btn-danger-outline btn-sm" disabled>Delete selected</button>
+                <button id="inboxDeleteAllBtn" type="button" class="btn btn-danger-outline btn-sm">Delete all</button>
+              </div>
+            </div>
+          </div>
 
-            <form id="campusNoticeForm" class="admins-form" novalidate>
-              <div class="form-row holiday-col-wide">
-                <div class="field-label-row">
-                  <label for="noticeTextInput" class="field-label">Notice message</label>
-                  <span id="noticeCharCount" class="char-counter">0 / 140</span>
+          <div id="inboxList" class="inbox-list" role="list"></div>
+        </section>
+      </main>
+
+      <!-- HOME VIEW (Timetable Faculties, Exam Date Sheet Faculties, or Settings) -->
+      <main id="homeView" class="page-container">
+        <div class="home-top">
+          <div>
+            <h1 id="homeTitle" class="page-title">Timetable</h1>
+            <p id="homeLead" class="page-lead">Open a faculty to upload, preview, bulk manage, or restore timetables.</p>
+          </div>
+          <div class="page-top-actions">
+            <button id="homeOpenTrashBtn" type="button" class="btn btn-outline btn-sm">Recently deleted (0)</button>
+          </div>
+        </div>
+
+        <div id="homeStatusBanner" class="callout callout-info hidden" role="status"></div>
+
+        <section id="facultyCardsGrid" class="faculty-grid" aria-label="Faculties list"></section>
+
+        <!-- SETTINGS: CAMPUS NOTICE, LIVE WIDGET PREVIEW, HOLIDAYS & AUDIT LOG -->
+        <section id="settingsPanel" class="settings-panel hidden" aria-label="Settings, campus notice, widget preview, holidays, and activity">
+          <div class="widget-admin-grid">
+            <section class="step-card" id="campusNoticeCard">
+              <div class="step-header">
+                <div class="step-heading">
+                  <h2 class="step-title">Campus notice banner</h2>
+                  <p class="step-subtitle">Show a short live alert (up to 140 characters) on the Android home screen widget and Home tab.</p>
                 </div>
-                <textarea
-                  id="noticeTextInput"
-                  class="text-textarea"
-                  rows="3"
-                  maxlength="140"
-                  placeholder="e.g. Friday classes end at 12:30 PM for Jummah prayer. Exam seating posted at Gate 1."
-                ></textarea>
+                <span id="noticeStatusPill" class="pill pill-light">No active notice</span>
               </div>
 
+              <div id="noticeToast" class="callout callout-success hidden" role="status" aria-live="polite"></div>
+              <div id="noticeError" class="callout callout-error hidden" role="alert"></div>
+
+              <form id="campusNoticeForm" class="admins-form" novalidate>
+                <div class="form-row holiday-col-wide">
+                  <div class="field-label-row">
+                    <label for="noticeTextInput" class="field-label">Notice message</label>
+                    <span id="noticeCharCount" class="char-counter">0 / 140</span>
+                  </div>
+                  <textarea
+                    id="noticeTextInput"
+                    class="text-textarea"
+                    rows="3"
+                    maxlength="140"
+                    placeholder="e.g. Friday classes end at 12:30 PM for Jummah prayer. Exam seating posted at Gate 1."
+                  ></textarea>
+                </div>
+
+                <div class="holiday-form-grid">
+                  <div class="form-row">
+                    <label for="noticeScopeSelect" class="field-label">Applies to</label>
+                    <select id="noticeScopeSelect" class="text-select">
+                      <option value="university" selected>Whole university</option>
+                      <option value="faculty">One faculty</option>
+                    </select>
+                  </div>
+
+                  <div id="noticeFacultyWrap" class="form-row hidden">
+                    <label for="noticeFacultySelect" class="field-label">Faculty</label>
+                    <select id="noticeFacultySelect" class="text-select"></select>
+                  </div>
+
+                  <div class="form-row">
+                    <label for="noticeExpiresInput" class="field-label">Expires after (optional)</label>
+                    <input id="noticeExpiresInput" type="date" class="text-input" />
+                  </div>
+                </div>
+
+                <p id="noticeMetaText" class="step-subtitle"></p>
+
+                <div class="admins-form-footer">
+                  <button id="publishNoticeBtn" type="submit" class="btn btn-primary">Publish notice</button>
+                  <button id="clearNoticeBtn" type="button" class="btn btn-danger-outline hidden">Clear notice</button>
+                </div>
+              </form>
+            </section>
+
+            <section class="step-card" id="widgetPreviewCard">
+              <div class="step-header">
+                <div class="step-heading">
+                  <h2 class="step-title">Live Android widget preview</h2>
+                  <p class="step-subtitle">See how students view their live schedule, exams, holidays, and notice banner.</p>
+                </div>
+              </div>
+
+              <div class="widget-preview-controls">
+                <div class="widget-preview-pickers">
+                  <div class="form-row">
+                    <label for="previewFacultySelect" class="field-label">Faculty</label>
+                    <select id="previewFacultySelect" class="text-select"></select>
+                  </div>
+                  <div class="form-row">
+                    <label for="previewClassSelect" class="field-label">Published class</label>
+                    <select id="previewClassSelect" class="text-select"></select>
+                  </div>
+                </div>
+
+                <div class="widget-preview-toggles">
+                  <div class="holiday-mode-toggle" role="radiogroup" aria-label="Widget size">
+                    <button id="previewSizeCompact" type="button" role="radio" aria-checked="true" class="holiday-mode-btn active">4×2 Next up</button>
+                    <button id="previewSizeExpanded" type="button" role="radio" aria-checked="false" class="holiday-mode-btn">4×4 Full day</button>
+                  </div>
+                  <div class="holiday-mode-toggle" role="radiogroup" aria-label="Widget theme">
+                    <button id="previewThemeDark" type="button" role="radio" aria-checked="true" class="holiday-mode-btn active">Dark</button>
+                    <button id="previewThemeLight" type="button" role="radio" aria-checked="false" class="holiday-mode-btn">Light</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="widget-stage">
+                <div id="widgetMockupRoot" class="ordin-widget-mock theme-dark size-compact" aria-live="polite"></div>
+              </div>
+            </section>
+          </div>
+
+          <div id="holidaysToast" class="callout callout-success hidden" role="status" aria-live="polite"></div>
+          <div id="holidaysError" class="callout callout-error hidden" role="alert"></div>
+
+          <section class="step-card" id="holidayFormCard">
+            <div class="step-header">
+              <div class="step-heading">
+                <h2 id="holidayFormTitle" class="step-title">Add holiday</h2>
+                <p class="step-subtitle">Holidays cancel lectures for the selected scope. Published exam papers stay visible.</p>
+              </div>
+              <button id="cancelHolidayEditBtn" type="button" class="btn btn-outline btn-sm hidden">Cancel edit</button>
+            </div>
+
+            <form id="holidayForm" class="admins-form" novalidate>
               <div class="holiday-form-grid">
+                <div class="form-row holiday-col-wide">
+                  <label for="holidayTitleInput" class="field-label">Holiday title</label>
+                  <input
+                    id="holidayTitleInput"
+                    type="text"
+                    class="text-input"
+                    maxlength="140"
+                    placeholder="e.g. Kashmir Day, Eid-ul-Fitr, Sports Gala"
+                    required
+                  />
+                </div>
+
                 <div class="form-row">
-                  <label for="noticeScopeSelect" class="field-label">Applies to</label>
-                  <select id="noticeScopeSelect" class="text-select">
+                  <span class="field-label">Duration</span>
+                  <div class="holiday-mode-toggle" role="radiogroup" aria-label="Holiday duration">
+                    <button id="holidayModeSingle" type="button" role="radio" aria-checked="true" class="holiday-mode-btn active">One day</button>
+                    <button id="holidayModeRange" type="button" role="radio" aria-checked="false" class="holiday-mode-btn">Date range</button>
+                  </div>
+                </div>
+
+                <div class="form-row">
+                  <label id="holidayStartLabel" for="holidayStartDate" class="field-label">Date</label>
+                  <input id="holidayStartDate" type="date" class="text-input" required />
+                </div>
+
+                <div id="holidayEndDateWrap" class="form-row hidden">
+                  <label for="holidayEndDate" class="field-label">To (inclusive)</label>
+                  <input id="holidayEndDate" type="date" class="text-input" />
+                </div>
+
+                <div class="form-row">
+                  <label for="holidayScopeSelect" class="field-label">Applies to</label>
+                  <select id="holidayScopeSelect" class="text-select">
                     <option value="university" selected>Whole university</option>
                     <option value="faculty">One faculty</option>
+                    <option value="department">One department</option>
+                    <option value="program">One program</option>
                   </select>
                 </div>
 
-                <div id="noticeFacultyWrap" class="form-row hidden">
-                  <label for="noticeFacultySelect" class="field-label">Faculty</label>
-                  <select id="noticeFacultySelect" class="text-select"></select>
+                <div id="holidayFacultyWrap" class="form-row hidden">
+                  <label for="holidayFacultySelect" class="field-label">Faculty</label>
+                  <select id="holidayFacultySelect" class="text-select"></select>
                 </div>
 
-                <div class="form-row">
-                  <label for="noticeExpiresInput" class="field-label">Expires after (optional)</label>
-                  <input id="noticeExpiresInput" type="date" class="text-input" />
+                <div id="holidayDeptWrap" class="form-row hidden">
+                  <label for="holidayDeptSelect" class="field-label">Department</label>
+                  <select id="holidayDeptSelect" class="text-select"></select>
+                </div>
+
+                <div id="holidayProgramWrap" class="form-row hidden">
+                  <label for="holidayProgramSelect" class="field-label">Program</label>
+                  <select id="holidayProgramSelect" class="text-select"></select>
+                </div>
+
+                <div id="holidayProgramCustomWrap" class="form-row hidden">
+                  <label for="holidayProgramCustomInput" class="field-label">Program code or name</label>
+                  <input
+                    id="holidayProgramCustomInput"
+                    type="text"
+                    class="text-input"
+                    maxlength="80"
+                    placeholder="e.g. BSAI, BS Chemistry"
+                  />
                 </div>
               </div>
 
-              <p id="noticeMetaText" class="step-subtitle"></p>
-
               <div class="admins-form-footer">
-                <button id="publishNoticeBtn" type="submit" class="btn btn-primary">Publish notice</button>
-                <button id="clearNoticeBtn" type="button" class="btn btn-danger-outline hidden">Clear notice</button>
+                <button id="holidaySubmitBtn" type="submit" class="btn btn-primary">Review &amp; save holiday</button>
               </div>
             </form>
           </section>
 
-          <section class="step-card" id="widgetPreviewCard">
+          <section class="step-card">
             <div class="step-header">
               <div class="step-heading">
-                <h2 class="step-title">Live Android widget preview</h2>
-                <p class="step-subtitle">See how students view their live schedule, exams, holidays, and notice banner.</p>
+                <h2 class="step-title">Upcoming holidays</h2>
+                <p id="upcomingHolidaysCount" class="step-subtitle">Loading…</p>
               </div>
             </div>
+            <div id="upcomingHolidaysList" class="holiday-list"></div>
+          </section>
 
-            <div class="widget-preview-controls">
-              <div class="widget-preview-pickers">
+          <section class="step-card">
+            <div class="step-header">
+              <div class="step-heading">
+                <h2 class="step-title">Past holidays</h2>
+                <p id="pastHolidaysCount" class="step-subtitle">Loading…</p>
+              </div>
+            </div>
+            <div id="pastHolidaysList" class="holiday-list"></div>
+          </section>
+
+          <!-- Tamper-evident Audit Log -->
+          <section class="step-card" id="auditLogCard">
+            <div class="step-header">
+              <div class="step-heading">
+                <h2 class="step-title">Recent activity (Audit log)</h2>
+                <p id="auditLogCount" class="step-subtitle">Append-only record of publishes, restores, deletions, and admin actions.</p>
+              </div>
+              <button id="auditLogRefreshBtn" type="button" class="btn btn-outline btn-sm">Refresh</button>
+            </div>
+            <div id="auditLogList" class="audit-list"></div>
+          </section>
+        </section>
+      </main>
+
+      <!-- FACULTY PAGE VIEW (same 5-step layout + Bulk Delete & 30-day Trash) -->
+      <main id="facultyView" class="page-container hidden">
+        <div class="faculty-page-top">
+          <button id="backBtn" type="button" class="btn btn-outline btn-sm">
+            <span aria-hidden="true">←</span> Back
+          </button>
+
+          <div class="faculty-top-actions">
+            <button id="openTrashBtn" type="button" class="btn btn-outline btn-sm">
+              Recently deleted (0)
+            </button>
+            <button id="openHistoryBtn" type="button" class="btn btn-outline btn-sm">
+              History &amp; Restore
+            </button>
+          </div>
+        </div>
+
+        <section class="faculty-hero-card">
+          <div class="faculty-hero-main">
+            <span id="facultyKindPill" class="pill pill-dark">Timetable</span>
+            <h1 id="facultyPageTitle" class="page-title">Computing</h1>
+            <p id="facultyPageDepts" class="page-lead"></p>
+          </div>
+          <div id="facultyLiveStats" class="hero-stats"></div>
+        </section>
+
+        <div id="migrationBanner" class="callout callout-info migration-banner hidden" role="region" aria-label="Live data migration">
+          <div class="migration-copy">
+            <strong>Live Computing data found in previous storage.</strong>
+            <span id="migrationText"></span>
+          </div>
+          <button id="migrateBtn" type="button" class="btn btn-primary btn-sm">Move to Computing</button>
+        </div>
+
+        <div id="pageToast" class="callout callout-success hidden" role="status" aria-live="polite"></div>
+
+        <!-- Published Classes (single, bulk select, select all, and delete all with 30-day recovery) -->
+        <section class="step-card hidden" id="publishedClassesCard">
+          <div class="step-header">
+            <div class="step-heading">
+              <h2 id="publishedClassesTitle" class="step-title">Published classes</h2>
+              <p id="publishedClassesSubtitle" class="step-subtitle">Select one, several, or all classes to delete. Deleted items stay recoverable for 30 days.</p>
+            </div>
+            <div class="published-classes-toolbar">
+              <label for="publishedClassesSearch" class="sr-only">Filter published classes</label>
+              <input
+                id="publishedClassesSearch"
+                type="search"
+                class="text-input published-search-input"
+                placeholder="Filter program, semester, section…"
+              />
+            </div>
+          </div>
+
+          <div class="bulk-action-bar">
+            <label class="select-all-label">
+              <input id="publishedSelectAll" type="checkbox" />
+              <span>Select all</span>
+            </label>
+            <span id="publishedSelectedCount" class="bulk-count-text">0 selected</span>
+            <div class="bulk-buttons">
+              <button id="deleteSelectedClassesBtn" type="button" class="btn btn-danger-outline btn-sm" disabled>Delete selected</button>
+              <button id="deleteAllClassesBtn" type="button" class="btn btn-danger btn-sm">Delete all</button>
+            </div>
+          </div>
+
+          <div id="publishedClassesList" class="published-class-list"></div>
+        </section>
+
+        <!-- STEP 1: Check the file structure -->
+        <section class="step-card" id="step1Card">
+          <div class="step-header">
+            <span class="step-num">1</span>
+            <div class="step-heading">
+              <h2 class="step-title">Check the file structure</h2>
+              <p id="step1Desc" class="step-subtitle"></p>
+            </div>
+            <button id="downloadTemplateBtn" type="button" class="btn btn-outline btn-sm">
+              Download empty template (.xlsx)
+            </button>
+          </div>
+
+          <div class="table-scroll" tabindex="0" aria-label="Example columns and rows">
+            <table id="exampleTable" class="data-table"></table>
+          </div>
+
+          <ul id="step1Rules" class="rules-list"></ul>
+
+          <div class="choice-row">
+            <button id="choiceReadyBtn" type="button" class="choice-card">
+              <span class="choice-badge">A</span>
+              <span class="choice-copy">
+                <strong>My file already matches this structure</strong>
+                <span>Skip straight to Upload</span>
+              </span>
+            </button>
+            <button id="choiceHelpBtn" type="button" class="choice-card">
+              <span class="choice-badge">B</span>
+              <span class="choice-copy">
+                <strong>I am not sure</strong>
+                <span>Make the file with an AI assistant</span>
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <!-- STEP 2: Make the file with an AI assistant -->
+        <section class="step-card hidden" id="step2Card">
+          <div class="step-header">
+            <span class="step-num">2</span>
+            <div class="step-heading">
+              <h2 class="step-title">Make the file with an AI assistant</h2>
+              <p class="step-subtitle">
+                <span class="pill pill-dark pill-sm">Claude (Recommended)</span>
+                <span class="subtitle-inline">Other AI tools also work as long as they can return an .xlsx file.</span>
+              </p>
+            </div>
+            <button id="copyPromptBtn" type="button" class="btn btn-primary btn-sm">Copy prompt</button>
+          </div>
+
+          <ol class="ai-steps">
+            <li>Click <strong>Copy prompt</strong> above.</li>
+            <li>Open Claude (or another AI assistant that can create Excel files).</li>
+            <li>Attach all university files (1, 2, 5 or more) plus the empty template you downloaded in Step 1.</li>
+            <li>Paste the prompt and send it.</li>
+            <li>Download the single <code>.xlsx</code> file it returns and upload it in Step 3 below.</li>
+          </ol>
+
+          <div class="prompt-box-wrap">
+            <pre id="promptPreview" class="prompt-box" tabindex="0"></pre>
+          </div>
+        </section>
+
+        <!-- STEP 3: Upload -->
+        <section class="step-card" id="step3Card">
+          <div class="step-header">
+            <span class="step-num">3</span>
+            <div class="step-heading">
+              <h2 class="step-title">Upload</h2>
+              <p id="step3Desc" class="step-subtitle">Upload ONE .xlsx or .csv file (max 10 MB) matching the structure above.</p>
+            </div>
+            <button id="clearUploadBtn" type="button" class="btn btn-outline btn-sm hidden">Clear file</button>
+          </div>
+
+          <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-label="Upload one Excel or CSV file">
+            <input id="fileInput" type="file" accept=".xlsx,.csv" class="sr-only" />
+            <p class="drop-title">Drop your .xlsx or .csv file here, or click to browse</p>
+            <p class="drop-hint">Accepts ONE validated .xlsx or .csv file at a time (up to 10 MB and 5,000 rows).</p>
+            <p id="selectedFileLabel" class="selected-file hidden"></p>
+          </div>
+
+          <div id="uploadErrorBox" class="callout callout-error hidden" role="alert"></div>
+          <div id="uploadNoticeBox" class="callout callout-warn hidden" role="status"></div>
+        </section>
+
+        <!-- STEP 4: Preview -->
+        <section class="step-card hidden" id="step4Card">
+          <div class="step-header">
+            <span class="step-num">4</span>
+            <div class="step-heading">
+              <h2 class="step-title">Preview</h2>
+              <p class="step-subtitle">Review counts, errors, warnings, and changes compared with live data. Edit any row inline before publishing.</p>
+            </div>
+            <button id="addRowBtn" type="button" class="btn btn-outline btn-sm">+ Add row</button>
+          </div>
+
+          <div id="previewStats" class="stats-grid"></div>
+          <div id="deptCountsRow" class="dept-counts-row"></div>
+          <div id="previewBreakdown" class="breakdown-grid hidden" aria-label="Counts per program, semester, and section"></div>
+
+          <div id="errorsPanel" class="issue-panel issue-panel-error hidden" role="alert">
+            <h3 id="errorsTitle" class="issue-title">Errors</h3>
+            <ul id="errorsList" class="issue-list"></ul>
+          </div>
+
+          <div id="rejectedRowsPanel" class="issue-panel issue-panel-error hidden">
+            <h3 id="rejectedRowsTitle" class="issue-title">Rejected rows needing fixes</h3>
+            <div class="table-scroll">
+              <table id="rejectedRowsTable" class="data-table"></table>
+            </div>
+          </div>
+
+          <div id="warningsPanel" class="issue-panel issue-panel-warn hidden" role="status">
+            <h3 id="warningsTitle" class="issue-title">Warnings</h3>
+            <ul id="warningsList" class="issue-list"></ul>
+          </div>
+
+          <div id="preservedDeptsPanel" class="callout callout-info hidden" role="status"></div>
+
+          <div id="missingClassesPanel" class="issue-panel issue-panel-neutral hidden">
+            <h3 class="issue-title">Live classes not in this file</h3>
+            <p class="issue-help">By default, every class below will be <strong>kept</strong>. Only tick a class if you want to delete it during this publish.</p>
+            <div id="missingClassesList" class="missing-list"></div>
+          </div>
+
+          <div id="previewTree" class="preview-tree"></div>
+        </section>
+
+        <!-- STEP 5: Publish -->
+        <section class="step-card hidden" id="step5Card">
+          <div class="step-header">
+            <span class="step-num">5</span>
+            <div class="step-heading">
+              <h2 class="step-title">Publish</h2>
+              <p id="step5Desc" class="step-subtitle">Only this faculty is updated. Other faculties and departments are never changed.</p>
+            </div>
+          </div>
+
+          <div id="examTitleRow" class="form-row hidden">
+            <label for="examTitleInput" class="field-label">Exam date sheet title</label>
+            <input id="examTitleInput" type="text" class="text-input" maxlength="160" placeholder="e.g. Final Term Fall 2026" />
+          </div>
+
+          <div class="publish-bar">
+            <p id="publishStatusText" class="publish-note"></p>
+            <button id="publishBtn" type="button" class="btn btn-primary btn-lg" disabled>
+              Publish
+            </button>
+          </div>
+        </section>
+      </main>
+
+      <!-- ADMIN MANAGEMENT & ACCOUNT VIEW (opened from bottom-left profile icon) -->
+      <main id="adminsView" class="page-container hidden">
+        <div class="faculty-page-top">
+          <button id="adminsBackBtn" type="button" class="btn btn-outline btn-sm">
+            <span aria-hidden="true">←</span> Back
+          </button>
+        </div>
+
+        <section class="faculty-hero-card">
+          <div class="faculty-hero-main">
+            <span id="adminsHeroRolePill" class="pill pill-dark">Owner</span>
+            <h1 id="adminsHeroTitle" class="page-title">Admin management</h1>
+            <p id="adminsHeroLead" class="page-lead">Manage approved administrator accounts and your account password.</p>
+          </div>
+        </section>
+
+        <div id="adminsToast" class="callout callout-success hidden" role="status" aria-live="polite"></div>
+        <div id="adminsError" class="callout callout-error hidden" role="alert"></div>
+
+        <!-- Shown only to sub admins -->
+        <section id="subadminProfileNotice" class="step-card hidden">
+          <div class="step-header">
+            <div class="step-heading">
+              <h2 class="step-title">Your account permissions</h2>
+              <p id="subadminProfileDesc" class="step-subtitle">You are signed in as a Sub admin. You can manage Inbox messages, Timetables, Exam Date Sheets, Holidays, and Campus Notices. Only the Owner can add, disable, or remove administrator accounts.</p>
+            </div>
+            <span class="pill pill-light">Sub admin</span>
+          </div>
+        </section>
+
+        <!-- Owner-only Admin Creation & List -->
+        <div id="ownerManagementWrap" class="owner-management-wrap hidden">
+          <section class="step-card">
+            <div class="step-header">
+              <div class="step-heading">
+                <h2 class="step-title">Add sub admin</h2>
+                <p class="step-subtitle">Creates a sub admin account without signing you out. Passwords are never saved in Firestore. Usernames cannot be reused.</p>
+              </div>
+              <span class="pill pill-light">Role: Sub admin</span>
+            </div>
+
+            <form id="addAdminForm" class="admins-form" novalidate>
+              <div class="admins-form-grid">
                 <div class="form-row">
-                  <label for="previewFacultySelect" class="field-label">Faculty</label>
-                  <select id="previewFacultySelect" class="text-select"></select>
+                  <label for="newAdminName" class="field-label">Full name</label>
+                  <input id="newAdminName" type="text" class="text-input" maxlength="100" placeholder="e.g. Ayesha Khan" required />
                 </div>
+
                 <div class="form-row">
-                  <label for="previewClassSelect" class="field-label">Published class</label>
-                  <select id="previewClassSelect" class="text-select"></select>
+                  <label for="newAdminUsername" class="field-label">Username</label>
+                  <input
+                    id="newAdminUsername"
+                    type="text"
+                    class="text-input"
+                    maxlength="20"
+                    autocomplete="off"
+                    autocapitalize="none"
+                    autocorrect="off"
+                    spellcheck="false"
+                    placeholder="e.g. ayesha.khan"
+                    required
+                  />
+                </div>
+
+                <div class="form-row">
+                  <label for="newAdminPassword" class="field-label">Password</label>
+                  <input id="newAdminPassword" type="password" class="text-input" minlength="6" autocomplete="new-password" placeholder="At least 6 characters" required />
                 </div>
               </div>
 
-              <div class="widget-preview-toggles">
-                <div class="holiday-mode-toggle" role="radiogroup" aria-label="Widget size">
-                  <button id="previewSizeCompact" type="button" role="radio" aria-checked="true" class="holiday-mode-btn active">4×2 Next up</button>
-                  <button id="previewSizeExpanded" type="button" role="radio" aria-checked="false" class="holiday-mode-btn">4×4 Full day</button>
-                </div>
-                <div class="holiday-mode-toggle" role="radiogroup" aria-label="Widget theme">
-                  <button id="previewThemeDark" type="button" role="radio" aria-checked="true" class="holiday-mode-btn active">Dark</button>
-                  <button id="previewThemeLight" type="button" role="radio" aria-checked="false" class="holiday-mode-btn">Light</button>
-                </div>
+              <p class="step-subtitle">3 to 20 characters, case insensitive. Letters, numbers, dot (.) and underscore (_) only.</p>
+
+              <div class="admins-form-footer">
+                <button id="addAdminBtn" type="submit" class="btn btn-primary">Add sub admin</button>
+              </div>
+            </form>
+          </section>
+
+          <section class="step-card">
+            <div class="step-header">
+              <div class="step-heading">
+                <h2 class="step-title">Current admin users</h2>
+                <p id="adminUsersCount" class="step-subtitle">Loading…</p>
               </div>
             </div>
-
-            <div class="widget-stage">
-              <div id="widgetMockupRoot" class="ordin-widget-mock theme-dark size-compact" aria-live="polite"></div>
-            </div>
+            <div id="adminUsersList" class="admin-users-list"></div>
           </section>
         </div>
 
-        <div id="holidaysToast" class="callout callout-success hidden" role="status" aria-live="polite"></div>
-        <div id="holidaysError" class="callout callout-error hidden" role="alert"></div>
-
-        <section class="step-card" id="holidayFormCard">
+        <section class="step-card">
           <div class="step-header">
             <div class="step-heading">
-              <h2 id="holidayFormTitle" class="step-title">Add holiday</h2>
-              <p class="step-subtitle">Holidays cancel lectures for the selected scope. Published exam papers stay visible.</p>
+              <h2 class="step-title">Change password</h2>
+              <p class="step-subtitle">Confirm your current password before setting a new one.</p>
             </div>
-            <button id="cancelHolidayEditBtn" type="button" class="btn btn-outline btn-sm hidden">Cancel edit</button>
           </div>
 
-          <form id="holidayForm" class="admins-form" novalidate>
-            <div class="holiday-form-grid">
-              <div class="form-row holiday-col-wide">
-                <label for="holidayTitleInput" class="field-label">Holiday title</label>
-                <input
-                  id="holidayTitleInput"
-                  type="text"
-                  class="text-input"
-                  maxlength="140"
-                  placeholder="e.g. Kashmir Day, Eid-ul-Fitr, Sports Gala"
-                  required
-                />
+          <div id="ownerPasswordToast" class="callout callout-success hidden" role="status" aria-live="polite"></div>
+          <div id="ownerPasswordError" class="callout callout-error hidden" role="alert"></div>
+
+          <form id="ownerPasswordForm" class="admins-form" novalidate>
+            <div class="admins-form-grid">
+              <div class="form-row">
+                <label for="currentOwnerPassword" class="field-label">Current password</label>
+                <input id="currentOwnerPassword" type="password" class="text-input" autocomplete="off" placeholder="Enter current password" required />
               </div>
 
               <div class="form-row">
-                <span class="field-label">Duration</span>
-                <div class="holiday-mode-toggle" role="radiogroup" aria-label="Holiday duration">
-                  <button
-                    id="holidayModeSingle"
-                    type="button"
-                    role="radio"
-                    aria-checked="true"
-                    class="holiday-mode-btn active"
-                  >
-                    One day
-                  </button>
-                  <button
-                    id="holidayModeRange"
-                    type="button"
-                    role="radio"
-                    aria-checked="false"
-                    class="holiday-mode-btn"
-                  >
-                    Date range
-                  </button>
-                </div>
+                <label for="newOwnerPassword" class="field-label">New password</label>
+                <input id="newOwnerPassword" type="password" class="text-input" minlength="6" autocomplete="new-password" placeholder="At least 6 characters" required />
               </div>
 
               <div class="form-row">
-                <label id="holidayStartLabel" for="holidayStartDate" class="field-label">Date</label>
-                <input id="holidayStartDate" type="date" class="text-input" required />
-              </div>
-
-              <div id="holidayEndDateWrap" class="form-row hidden">
-                <label for="holidayEndDate" class="field-label">To (inclusive)</label>
-                <input id="holidayEndDate" type="date" class="text-input" />
-              </div>
-
-              <div class="form-row">
-                <label for="holidayScopeSelect" class="field-label">Applies to</label>
-                <select id="holidayScopeSelect" class="text-select">
-                  <option value="university" selected>Whole university</option>
-                  <option value="faculty">One faculty</option>
-                  <option value="department">One department</option>
-                  <option value="program">One program</option>
-                </select>
-              </div>
-
-              <div id="holidayFacultyWrap" class="form-row hidden">
-                <label for="holidayFacultySelect" class="field-label">Faculty</label>
-                <select id="holidayFacultySelect" class="text-select"></select>
-              </div>
-
-              <div id="holidayDeptWrap" class="form-row hidden">
-                <label for="holidayDeptSelect" class="field-label">Department</label>
-                <select id="holidayDeptSelect" class="text-select"></select>
-              </div>
-
-              <div id="holidayProgramWrap" class="form-row hidden">
-                <label for="holidayProgramSelect" class="field-label">Program</label>
-                <select id="holidayProgramSelect" class="text-select"></select>
-              </div>
-
-              <div id="holidayProgramCustomWrap" class="form-row hidden">
-                <label for="holidayProgramCustomInput" class="field-label">Program code or name</label>
-                <input
-                  id="holidayProgramCustomInput"
-                  type="text"
-                  class="text-input"
-                  maxlength="80"
-                  placeholder="e.g. BSAI, BS Chemistry"
-                />
+                <label for="confirmOwnerPassword" class="field-label">Confirm new password</label>
+                <input id="confirmOwnerPassword" type="password" class="text-input" minlength="6" autocomplete="new-password" placeholder="Repeat new password" required />
               </div>
             </div>
 
             <div class="admins-form-footer">
-              <button id="holidaySubmitBtn" type="submit" class="btn btn-primary">Review &amp; save holiday</button>
+              <button id="updateOwnerPasswordBtn" type="submit" class="btn btn-primary">Update password</button>
             </div>
           </form>
         </section>
-
-        <section class="step-card">
-          <div class="step-header">
-            <div class="step-heading">
-              <h2 class="step-title">Upcoming holidays</h2>
-              <p id="upcomingHolidaysCount" class="step-subtitle">Loading…</p>
-            </div>
-          </div>
-          <div id="upcomingHolidaysList" class="holiday-list"></div>
-        </section>
-
-        <section class="step-card">
-          <div class="step-header">
-            <div class="step-heading">
-              <h2 class="step-title">Past holidays</h2>
-              <p id="pastHolidaysCount" class="step-subtitle">Loading…</p>
-            </div>
-          </div>
-          <div id="pastHolidaysList" class="holiday-list"></div>
-        </section>
-      </section>
-    </main>
-
-    <!-- FACULTY PAGE VIEW (same 5-step layout for Timetable and Exams) -->
-    <main id="facultyView" class="page-container hidden">
-      <div class="faculty-page-top">
-        <button id="backBtn" type="button" class="btn btn-outline btn-sm">
-          <span aria-hidden="true">←</span> Back
-        </button>
-
-        <button id="openHistoryBtn" type="button" class="btn btn-outline btn-sm">
-          History &amp; Restore
-        </button>
-      </div>
-
-      <section class="faculty-hero-card">
-        <div class="faculty-hero-main">
-          <span id="facultyKindPill" class="pill pill-dark">Timetable</span>
-          <h1 id="facultyPageTitle" class="page-title">Computing</h1>
-          <p id="facultyPageDepts" class="page-lead"></p>
-        </div>
-        <div id="facultyLiveStats" class="hero-stats"></div>
-      </section>
-
-      <div id="migrationBanner" class="callout callout-info migration-banner hidden" role="region" aria-label="Live data migration">
-        <div class="migration-copy">
-          <strong>Live Computing data found in previous storage.</strong>
-          <span id="migrationText"></span>
-        </div>
-        <button id="migrateBtn" type="button" class="btn btn-primary btn-sm">Move to Computing</button>
-      </div>
-
-      <div id="pageToast" class="callout callout-success hidden" role="status" aria-live="polite"></div>
-
-      <!-- Published Classes (per-class Delete) -->
-      <section class="step-card hidden" id="publishedClassesCard">
-        <div class="step-header">
-          <div class="step-heading">
-            <h2 id="publishedClassesTitle" class="step-title">Published classes</h2>
-            <p id="publishedClassesSubtitle" class="step-subtitle">Delete a single class without affecting other classes or faculties.</p>
-          </div>
-          <div class="published-classes-toolbar">
-            <label for="publishedClassesSearch" class="sr-only">Filter published classes</label>
-            <input
-              id="publishedClassesSearch"
-              type="search"
-              class="text-input published-search-input"
-              placeholder="Filter program, semester, section…"
-            />
-          </div>
-        </div>
-        <div id="publishedClassesList" class="published-class-list"></div>
-      </section>
-
-      <!-- STEP 1: Check the file structure -->
-      <section class="step-card" id="step1Card">
-        <div class="step-header">
-          <span class="step-num">1</span>
-          <div class="step-heading">
-            <h2 class="step-title">Check the file structure</h2>
-            <p id="step1Desc" class="step-subtitle"></p>
-          </div>
-          <button id="downloadTemplateBtn" type="button" class="btn btn-outline btn-sm">
-            Download empty template (.xlsx)
-          </button>
-        </div>
-
-        <div class="table-scroll" tabindex="0" aria-label="Example columns and rows">
-          <table id="exampleTable" class="data-table"></table>
-        </div>
-
-        <ul id="step1Rules" class="rules-list"></ul>
-
-        <div class="choice-row">
-          <button id="choiceReadyBtn" type="button" class="choice-card">
-            <span class="choice-badge">A</span>
-            <span class="choice-copy">
-              <strong>My file already matches this structure</strong>
-              <span>Skip straight to Upload</span>
-            </span>
-          </button>
-          <button id="choiceHelpBtn" type="button" class="choice-card">
-            <span class="choice-badge">B</span>
-            <span class="choice-copy">
-              <strong>I am not sure</strong>
-              <span>Make the file with an AI assistant</span>
-            </span>
-          </button>
-        </div>
-      </section>
-
-      <!-- STEP 2: Make the file with an AI assistant (shown when user picks B) -->
-      <section class="step-card hidden" id="step2Card">
-        <div class="step-header">
-          <span class="step-num">2</span>
-          <div class="step-heading">
-            <h2 class="step-title">Make the file with an AI assistant</h2>
-            <p class="step-subtitle">
-              <span class="pill pill-dark pill-sm">Claude (Recommended)</span>
-              <span class="subtitle-inline">Other AI tools also work as long as they can return an .xlsx file.</span>
-            </p>
-          </div>
-          <button id="copyPromptBtn" type="button" class="btn btn-primary btn-sm">Copy prompt</button>
-        </div>
-
-        <ol class="ai-steps">
-          <li>Click <strong>Copy prompt</strong> above.</li>
-          <li>Open Claude (or another AI assistant that can create Excel files).</li>
-          <li>Attach all university files (1, 2, 5 or more) plus the empty template you downloaded in Step 1.</li>
-          <li>Paste the prompt and send it.</li>
-          <li>Download the single <code>.xlsx</code> file it returns and upload it in Step 3 below.</li>
-        </ol>
-
-        <div class="prompt-box-wrap">
-          <pre id="promptPreview" class="prompt-box" tabindex="0"></pre>
-        </div>
-      </section>
-
-      <!-- STEP 3: Upload -->
-      <section class="step-card" id="step3Card">
-        <div class="step-header">
-          <span class="step-num">3</span>
-          <div class="step-heading">
-            <h2 class="step-title">Upload</h2>
-            <p id="step3Desc" class="step-subtitle">Upload ONE .xlsx or .csv file matching the structure above.</p>
-          </div>
-          <button id="clearUploadBtn" type="button" class="btn btn-outline btn-sm hidden">Clear file</button>
-        </div>
-
-        <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-label="Upload one Excel or CSV file">
-          <input id="fileInput" type="file" accept=".xlsx,.csv" class="sr-only" />
-          <p class="drop-title">Drop your .xlsx or .csv file here, or click to browse</p>
-          <p class="drop-hint">Accepts ONE file at a time. Other column headers are rejected clearly.</p>
-          <p id="selectedFileLabel" class="selected-file hidden"></p>
-        </div>
-
-        <div id="uploadErrorBox" class="callout callout-error hidden" role="alert"></div>
-        <div id="uploadNoticeBox" class="callout callout-warn hidden" role="status"></div>
-      </section>
-
-      <!-- STEP 4: Preview -->
-      <section class="step-card hidden" id="step4Card">
-        <div class="step-header">
-          <span class="step-num">4</span>
-          <div class="step-heading">
-            <h2 class="step-title">Preview</h2>
-            <p class="step-subtitle">Review counts, errors, warnings, and changes compared with live data. Edit any row inline before publishing.</p>
-          </div>
-          <button id="addRowBtn" type="button" class="btn btn-outline btn-sm">+ Add row</button>
-        </div>
-
-        <div id="previewStats" class="stats-grid"></div>
-        <div id="deptCountsRow" class="dept-counts-row"></div>
-        <div id="previewBreakdown" class="breakdown-grid hidden" aria-label="Counts per program, semester, and section"></div>
-
-        <!-- Errors (Red, blocking, grouped) -->
-        <div id="errorsPanel" class="issue-panel issue-panel-error hidden" role="alert">
-          <h3 id="errorsTitle" class="issue-title">Errors</h3>
-          <ul id="errorsList" class="issue-list"></ul>
-        </div>
-
-        <!-- Ungrouped rejected rows (so no invalid row is ever silently hidden from preview) -->
-        <div id="rejectedRowsPanel" class="issue-panel issue-panel-error hidden">
-          <h3 id="rejectedRowsTitle" class="issue-title">Rejected rows needing fixes</h3>
-          <div class="table-scroll">
-            <table id="rejectedRowsTable" class="data-table"></table>
-          </div>
-        </div>
-
-        <!-- Warnings (Yellow) -->
-        <div id="warningsPanel" class="issue-panel issue-panel-warn hidden" role="status">
-          <h3 id="warningsTitle" class="issue-title">Warnings</h3>
-          <ul id="warningsList" class="issue-list"></ul>
-        </div>
-
-        <!-- Other live departments in this faculty (never touched by single-department upload) -->
-        <div id="preservedDeptsPanel" class="callout callout-info hidden" role="status"></div>
-
-        <!-- Missing live classes (separate explicit tick required to delete) -->
-        <div id="missingClassesPanel" class="issue-panel issue-panel-neutral hidden">
-          <h3 class="issue-title">Live classes not in this file</h3>
-          <p class="issue-help">By default, every class below will be <strong>kept</strong>. Only tick a class if you want to delete it during this publish.</p>
-          <div id="missingClassesList" class="missing-list"></div>
-        </div>
-
-        <!-- Grouped Preview: Department -> Program -> Semester -> Section -->
-        <div id="previewTree" class="preview-tree"></div>
-      </section>
-
-      <!-- STEP 5: Publish -->
-      <section class="step-card hidden" id="step5Card">
-        <div class="step-header">
-          <span class="step-num">5</span>
-          <div class="step-heading">
-            <h2 class="step-title">Publish</h2>
-            <p id="step5Desc" class="step-subtitle">Only this faculty is updated. Other faculties and departments are never changed.</p>
-          </div>
-        </div>
-
-        <div id="examTitleRow" class="form-row hidden">
-          <label for="examTitleInput" class="field-label">Exam date sheet title</label>
-          <input id="examTitleInput" type="text" class="text-input" maxlength="160" placeholder="e.g. Final Term Fall 2026" />
-        </div>
-
-        <div class="publish-bar">
-          <p id="publishStatusText" class="publish-note"></p>
-          <button id="publishBtn" type="button" class="btn btn-primary btn-lg" disabled>
-            Publish
-          </button>
-        </div>
-      </section>
-    </main>
-
-    <!-- OWNER-ONLY ADMIN USERS VIEW -->
-    <main id="adminsView" class="page-container hidden">
-      <div class="faculty-page-top">
-        <button id="adminsBackBtn" type="button" class="btn btn-outline btn-sm">
-          <span aria-hidden="true">←</span> Back to Faculties
-        </button>
-      </div>
-
-      <section class="faculty-hero-card">
-        <div class="faculty-hero-main">
-          <span class="pill pill-dark">Owner only</span>
-          <h1 class="page-title">Admin users</h1>
-          <p class="page-lead">Add sub admins, disable access, or remove sub admin accounts. Sub admins can publish, restore, delete, and manage holidays, but cannot manage admin users.</p>
-        </div>
-      </section>
-
-      <div id="adminsToast" class="callout callout-success hidden" role="status" aria-live="polite"></div>
-      <div id="adminsError" class="callout callout-error hidden" role="alert"></div>
-
-      <section class="step-card">
-        <div class="step-header">
-          <div class="step-heading">
-            <h2 class="step-title">Add sub admin</h2>
-            <p class="step-subtitle">Creates a sub admin account without signing you out. Passwords are never saved in Firestore. Usernames cannot be reused. To reset a forgotten password, disable the account and create a new username.</p>
-          </div>
-          <span class="pill pill-light">Role: Sub admin</span>
-        </div>
-
-        <form id="addAdminForm" class="admins-form" novalidate>
-          <div class="admins-form-grid">
-            <div class="form-row">
-              <label for="newAdminName" class="field-label">Full name</label>
-              <input id="newAdminName" type="text" class="text-input" maxlength="100" placeholder="e.g. Ayesha Khan" required />
-            </div>
-
-            <div class="form-row">
-              <label for="newAdminUsername" class="field-label">Username</label>
-              <input
-                id="newAdminUsername"
-                type="text"
-                class="text-input"
-                maxlength="20"
-                autocomplete="off"
-                autocapitalize="none"
-                autocorrect="off"
-                spellcheck="false"
-                placeholder="e.g. ayesha.khan"
-                required
-              />
-            </div>
-
-            <div class="form-row">
-              <label for="newAdminPassword" class="field-label">Password</label>
-              <input id="newAdminPassword" type="password" class="text-input" minlength="6" autocomplete="new-password" placeholder="At least 6 characters" required />
-            </div>
-          </div>
-
-          <p class="step-subtitle">3 to 20 characters, case insensitive. Letters, numbers, dot (.) and underscore (_) only.</p>
-
-          <div class="admins-form-footer">
-            <button id="addAdminBtn" type="submit" class="btn btn-primary">Add sub admin</button>
-          </div>
-        </form>
-      </section>
-
-      <section class="step-card">
-        <div class="step-header">
-          <div class="step-heading">
-            <h2 class="step-title">Current admin users</h2>
-            <p id="adminUsersCount" class="step-subtitle">Loading…</p>
-          </div>
-        </div>
-        <div id="adminUsersList" class="admin-users-list"></div>
-      </section>
-
-      <section class="step-card">
-        <div class="step-header">
-          <div class="step-heading">
-            <h2 class="step-title">Change owner password</h2>
-            <p class="step-subtitle">Confirm your current password before setting a new one.</p>
-          </div>
-        </div>
-
-        <div id="ownerPasswordToast" class="callout callout-success hidden" role="status" aria-live="polite"></div>
-        <div id="ownerPasswordError" class="callout callout-error hidden" role="alert"></div>
-
-        <form id="ownerPasswordForm" class="admins-form" novalidate>
-          <div class="admins-form-grid">
-            <div class="form-row">
-              <label for="currentOwnerPassword" class="field-label">Current password</label>
-              <input id="currentOwnerPassword" type="password" class="text-input" autocomplete="current-password" placeholder="Enter current password" required />
-            </div>
-
-            <div class="form-row">
-              <label for="newOwnerPassword" class="field-label">New password</label>
-              <input id="newOwnerPassword" type="password" class="text-input" minlength="6" autocomplete="new-password" placeholder="At least 6 characters" required />
-            </div>
-
-            <div class="form-row">
-              <label for="confirmOwnerPassword" class="field-label">Confirm new password</label>
-              <input id="confirmOwnerPassword" type="password" class="text-input" minlength="6" autocomplete="new-password" placeholder="Repeat new password" required />
-            </div>
-          </div>
-
-          <div class="admins-form-footer">
-            <button id="updateOwnerPasswordBtn" type="submit" class="btn btn-primary">Update password</button>
-          </div>
-        </form>
-      </section>
-    </main>
+      </main>
+    </div>
   </div>
 
   <!-- Row Edit / Add Modal -->
@@ -705,20 +904,33 @@
     </div>
   </div>
 
-  <!-- Publish Confirmation Dialog -->
+  <!-- Confirmation Dialog (supports typed DELETE guard for Delete all) -->
   <div id="confirmModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="confirmModalTitle" class="modal-title">Confirm publish</h2>
+        <h2 id="confirmModalTitle" class="modal-title">Confirm action</h2>
         <button id="confirmModalCloseBtn" type="button" class="btn btn-outline btn-sm" aria-label="Close">Close</button>
       </div>
       <div class="modal-body">
         <p id="confirmModalText" class="confirm-text"></p>
         <div id="confirmModalWarning" class="callout callout-warn confirm-warning hidden" role="alert"></div>
         <ul id="confirmModalDetails" class="rules-list"></ul>
+
+        <div id="confirmTypedWrap" class="confirm-typed-wrap hidden">
+          <label id="confirmTypedPrompt" for="confirmTypedInput" class="field-label">Type DELETE to confirm</label>
+          <input
+            id="confirmTypedInput"
+            type="text"
+            class="text-input"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="DELETE"
+          />
+        </div>
+
         <div class="modal-footer">
           <button id="confirmCancelBtn" type="button" class="btn btn-outline">Cancel</button>
-          <button id="confirmProceedBtn" type="button" class="btn btn-primary">Confirm &amp; publish</button>
+          <button id="confirmProceedBtn" type="button" class="btn btn-primary">Confirm</button>
         </div>
       </div>
     </div>
@@ -738,8 +950,71 @@
     </div>
   </div>
 
+  <!-- 30-Day Recently Deleted Recovery Modal -->
+  <div id="trashModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="trashModalTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="trashModalTitle" class="modal-title">Recently deleted (30 days)</h2>
+        <button id="trashModalCloseBtn" type="button" class="btn btn-outline btn-sm" aria-label="Close">Close</button>
+      </div>
+      <div class="modal-body">
+        <p id="trashModalSubtitle" class="step-subtitle">Deleted timetables and exam date sheets remain recoverable here for 30 days.</p>
+        <div id="trashList" class="history-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inbox Message Reader Modal -->
+  <div id="inboxDetailBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="inboxDetailSubject">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="inboxDetailSubject" class="modal-title">Message</h2>
+        <button id="inboxDetailCloseBtn" type="button" class="btn btn-outline btn-sm" aria-label="Close">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="inbox-detail-meta">
+          <div class="inbox-detail-pills">
+            <span id="inboxDetailCategory" class="pill pill-dark pill-sm">Suggestion</span>
+            <span id="inboxDetailClass" class="pill pill-light pill-sm">Class</span>
+            <span id="inboxDetailDate" class="inbox-detail-date"></span>
+          </div>
+          <div class="inbox-detail-sender-row">
+            <strong id="inboxDetailSender"></strong>
+            <span id="inboxDetailEmail" class="inbox-detail-email"></span>
+          </div>
+          <span id="inboxDetailDevice" class="inbox-detail-device"></span>
+        </div>
+
+        <div id="inboxDetailBody" class="inbox-detail-body"></div>
+
+        <div class="modal-footer">
+          <button id="inboxDetailToggleReadBtn" type="button" class="btn btn-outline">Mark unread</button>
+          <button id="inboxDetailDeleteBtn" type="button" class="btn btn-danger-outline">Delete message</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Session Inactivity Warning Modal (30s before 5-min auto sign-out) -->
+  <div id="sessionWarningBackdrop" class="modal-backdrop hidden" role="alertdialog" aria-modal="true" aria-labelledby="sessionWarningTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="sessionWarningTitle" class="modal-title">Session expiring soon</h2>
+      </div>
+      <div class="modal-body">
+        <p class="confirm-text">
+          You have been inactive for almost 5 minutes. For security, you will be signed out automatically in
+          <strong id="sessionCountdownText">30 seconds</strong>.
+        </p>
+        <div class="modal-footer">
+          <button id="sessionSignOutBtn" type="button" class="btn btn-outline">Sign out now</button>
+          <button id="sessionStayBtn" type="button" class="btn btn-primary">Stay signed in</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
-    // Simple boot watchdog so a blocked script never leaves the screen hanging forever.
     window.__ORDIN_BOOTED__ = false;
     setTimeout(function () {
       if (!window.__ORDIN_BOOTED__) {
@@ -751,6 +1026,6 @@
       }
     }, 9000);
   </script>
-  <script type="module" src="./app.js?v=20261225a"></script>
+  <script type="module" src="./app.js?v=20261225b"></script>
 </body>
 </html>

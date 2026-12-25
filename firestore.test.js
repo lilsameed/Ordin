@@ -577,3 +577,142 @@ test("7. Campus notice banner allows public read of 'current', active owner/suba
   await assertSucceeds(ownerDb.collection("campusNotices").doc("current").delete());
 });
 
+test("8. Admin Inbox allows signed-in app users to create unread messages for themselves, while ONLY active admins can read, mark read, or delete", async () => {
+  await seedAdmins();
+  const ownerDb = adminAuthContext(OWNER_UID, OWNER_USERNAME);
+  const subDb = adminAuthContext(SUBADMIN_UID, SUBADMIN_USERNAME);
+  const disabledDb = adminAuthContext(DISABLED_SUBADMIN_UID, DISABLED_SUBADMIN_USERNAME);
+  const studentDb = googleAuthContext(STUDENT_UID, "student@gmail.com");
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+
+  const validMsg = {
+    senderUid: STUDENT_UID,
+    senderName: "Ali Raza",
+    senderEmail: "student@gmail.com",
+    userClass: "BSAI 1st R",
+    category: "Suggestion",
+    subject: "Add room map",
+    message: "Please add a quick room locator for Block B labs.",
+    read: false,
+    createdAtMillis: Date.now(),
+    appVersion: "1.0",
+    deviceInfo: "Google Pixel"
+  };
+
+  // Signed-in student can create a message with their own senderUid
+  await assertSucceeds(studentDb.collection("inboxMessages").doc("msg_1").set(validMsg));
+
+  // Unauthenticated guest cannot create or read
+  await assertFails(guestDb.collection("inboxMessages").doc("msg_guest").set(validMsg));
+  await assertFails(guestDb.collection("inboxMessages").get());
+
+  // Spoofing another UID or pre-marking read=true or too-short message is rejected
+  await assertFails(studentDb.collection("inboxMessages").doc("msg_spoof").set({ ...validMsg, senderUid: OTHER_UID }));
+  await assertFails(studentDb.collection("inboxMessages").doc("msg_read").set({ ...validMsg, read: true }));
+  await assertFails(studentDb.collection("inboxMessages").doc("msg_short").set({ ...validMsg, message: "hi" }));
+
+  // Students and disabled subadmins cannot read, update, or delete inbox messages
+  await assertFails(studentDb.collection("inboxMessages").get());
+  await assertFails(studentDb.collection("inboxMessages").doc("msg_1").get());
+  await assertFails(studentDb.collection("inboxMessages").doc("msg_1").update({ read: true }));
+  await assertFails(studentDb.collection("inboxMessages").doc("msg_1").delete());
+  await assertFails(disabledDb.collection("inboxMessages").get());
+
+  // Active subadmin and owner can list, read, mark read/unread, and delete
+  await assertSucceeds(subDb.collection("inboxMessages").get());
+  await assertSucceeds(ownerDb.collection("inboxMessages").doc("msg_1").get());
+  await assertSucceeds(subDb.collection("inboxMessages").doc("msg_1").update({
+    read: true,
+    readAtMillis: Date.now(),
+    readByUid: SUBADMIN_UID
+  }));
+  // Admins cannot tamper with original message text on update
+  await assertFails(subDb.collection("inboxMessages").doc("msg_1").update({
+    message: "Tampered text",
+    read: true
+  }));
+  await assertSucceeds(ownerDb.collection("inboxMessages").doc("msg_1").delete());
+});
+
+test("9. Deleted items (30-day recovery trash) are strictly admin-only, immutable on update, and validate retention window", async () => {
+  await seedAdmins();
+  const ownerDb = adminAuthContext(OWNER_UID, OWNER_USERNAME);
+  const subDb = adminAuthContext(SUBADMIN_UID, SUBADMIN_USERNAME);
+  const studentDb = googleAuthContext(STUDENT_UID, "student@gmail.com");
+
+  const now = Date.now();
+  const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+  const validTrash = {
+    kind: "timetable",
+    facultyId: "computing",
+    facultyName: "Computing",
+    itemCount: 2,
+    summary: "BSCS 1st R, BSAI 1st R",
+    deletedAtMillis: now,
+    expiresAtMillis: now + thirtyDaysMs,
+    deletedByUid: SUBADMIN_UID,
+    deletedByName: "Faculty Sub Admin",
+    deletedByUsername: SUBADMIN_USERNAME,
+    sourceVersion: "V1.8",
+    classes: [
+      { key: "cs|bscs|1|r", program: "BSCS", semester: 1, section: "R", entries: [] }
+    ]
+  };
+
+  // Students blocked completely
+  await assertFails(studentDb.collection("deletedItems").doc("trash_1").set(validTrash));
+  await assertFails(studentDb.collection("deletedItems").get());
+
+  // Active subadmin can create, read, and delete (restore/purge)
+  await assertSucceeds(subDb.collection("deletedItems").doc("trash_1").set(validTrash));
+  await assertSucceeds(ownerDb.collection("deletedItems").get());
+
+  // Updating trash item is forbidden (immutable snapshot)
+  await assertFails(ownerDb.collection("deletedItems").doc("trash_1").update({ summary: "Edited" }));
+
+  // Spoofed deletedByUid or >31 day retention rejected
+  await assertFails(subDb.collection("deletedItems").doc("trash_bad_uid").set({ ...validTrash, deletedByUid: OWNER_UID }));
+  await assertFails(subDb.collection("deletedItems").doc("trash_bad_exp").set({ ...validTrash, expiresAtMillis: now + 90 * 24 * 60 * 60 * 1000 }));
+
+  // Active admin can delete on restore/purge
+  await assertSucceeds(ownerDb.collection("deletedItems").doc("trash_1").delete());
+});
+
+test("10. Audit logs are append-only for active admins; nobody can update or delete logs and students are blocked", async () => {
+  await seedAdmins();
+  const ownerDb = adminAuthContext(OWNER_UID, OWNER_USERNAME);
+  const subDb = adminAuthContext(SUBADMIN_UID, SUBADMIN_USERNAME);
+  const studentDb = googleAuthContext(STUDENT_UID, "student@gmail.com");
+
+  const validLog = {
+    action: "publish",
+    targetType: "timetable",
+    targetSummary: "Published Computing V1.9 (36 classes)",
+    facultyId: "computing",
+    itemCount: 36,
+    actorUid: SUBADMIN_UID,
+    actorName: "Faculty Sub Admin",
+    actorUsername: SUBADMIN_USERNAME,
+    actorRole: "subadmin",
+    createdAtMillis: Date.now()
+  };
+
+  // Students blocked
+  await assertFails(studentDb.collection("auditLogs").doc("log_s").set(validLog));
+  await assertFails(studentDb.collection("auditLogs").get());
+
+  // Active admin can append & read
+  await assertSucceeds(subDb.collection("auditLogs").doc("log_1").set(validLog));
+  await assertSucceeds(ownerDb.collection("auditLogs").get());
+
+  // Spoofed actorUid rejected
+  await assertFails(subDb.collection("auditLogs").doc("log_spoof").set({ ...validLog, actorUid: OWNER_UID }));
+
+  // Neither subadmin nor owner can update or delete audit logs
+  await assertFails(subDb.collection("auditLogs").doc("log_1").update({ targetSummary: "Tampered" }));
+  await assertFails(ownerDb.collection("auditLogs").doc("log_1").update({ targetSummary: "Tampered" }));
+  await assertFails(subDb.collection("auditLogs").doc("log_1").delete());
+  await assertFails(ownerDb.collection("auditLogs").doc("log_1").delete());
+});
+
+

@@ -4,8 +4,10 @@ import android.os.Build
 import android.util.Log
 import com.example.BuildConfig
 import com.example.config.AppConfig
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -15,6 +17,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 enum class FeedbackCategory(val label: String) {
@@ -35,8 +38,8 @@ sealed class FeedbackSendResult {
 }
 
 /**
- * Dispatches user feedback directly to the configured support Gmail address
- * using the sender's Ordin account email as the reply-to address.
+ * Dispatches user feedback into the Ordin Admin Firestore Inbox (`inboxMessages`)
+ * and mirrors to the configured support email as best-effort secondary delivery.
  */
 class FeedbackRepository(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -51,14 +54,20 @@ class FeedbackRepository(
         category: FeedbackCategory,
         subject: String,
         message: String,
-        userProfileSummary: String
+        userProfileSummary: String,
+        senderUid: String? = null,
+        firestore: FirebaseFirestore? = null
     ): FeedbackSendResult = withContext(Dispatchers.IO) {
-        val cleanSenderEmail = senderEmail.trim()
-        val cleanSenderName = senderName.trim().ifBlank { cleanSenderEmail.substringBefore("@") }
-        val cleanSubject = subject.trim()
-        val cleanMessage = message.trim()
+        val cleanSenderEmail = senderEmail.trim().take(160)
+        val cleanSenderName = senderName.trim()
+            .ifBlank { cleanSenderEmail.substringBefore("@").ifBlank { "Ordin User" } }
+            .take(120)
+        val cleanSubject = subject.trim().take(160)
+        val effectiveSubject = cleanSubject.ifBlank { category.label }.take(160)
+        val cleanMessage = message.trim().take(4000)
+        val cleanClass = userProfileSummary.trim().ifBlank { "No class selected" }.take(140)
 
-        if (cleanSenderEmail.isBlank()) {
+        if (cleanSenderEmail.isBlank() || cleanSenderEmail.length < 3) {
             return@withContext FeedbackSendResult.Error(
                 "Your account does not have an email address. Please update your email in Account settings first."
             )
@@ -67,6 +76,42 @@ class FeedbackRepository(
             return@withContext FeedbackSendResult.Error(
                 "Please enter at least 5 characters so we can understand your feedback."
             )
+        }
+
+        val deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android device" }.take(120)
+        val appVersion = BuildConfig.VERSION_NAME.take(60)
+
+        // Primary delivery: save directly to Firestore inboxMessages for Ordin Admin Inbox
+        var savedToInbox = false
+        val cleanUid = senderUid?.trim().orEmpty()
+        if (firestore != null && cleanUid.isNotBlank()) {
+            try {
+                val now = System.currentTimeMillis()
+                val suffix = UUID.randomUUID().toString().replace("-", "").take(8)
+                val docId = "msg_${now}_$suffix"
+                val inboxPayload = hashMapOf<String, Any>(
+                    "senderUid" to cleanUid,
+                    "senderName" to cleanSenderName,
+                    "senderEmail" to cleanSenderEmail,
+                    "userClass" to cleanClass,
+                    "category" to category.label,
+                    "subject" to effectiveSubject,
+                    "message" to cleanMessage,
+                    "read" to false,
+                    "createdAtMillis" to now,
+                    "appVersion" to appVersion,
+                    "deviceInfo" to deviceInfo
+                )
+                firestore.collection(INBOX_COLLECTION)
+                    .document(docId)
+                    .set(inboxPayload)
+                    .await()
+                savedToInbox = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed writing feedback to Admin Inbox", e)
+            }
         }
 
         val recipientEmail = AppConfig.SUPPORT_EMAIL.trim().ifBlank { DEFAULT_RECIPIENT_EMAIL }
@@ -79,7 +124,6 @@ class FeedbackRepository(
                 append(cleanSubject)
             }
         }
-        val deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android device" }
 
         val fields = linkedMapOf<String, String>().apply {
             put("name", cleanSenderName)
@@ -94,17 +138,16 @@ class FeedbackRepository(
             }
             put("message", cleanMessage)
             put("Ordin Account Email", cleanSenderEmail)
-            if (userProfileSummary.isNotBlank()) {
-                put("User Profile", userProfileSummary)
+            if (cleanClass.isNotBlank()) {
+                put("User Profile", cleanClass)
             }
-            put("App Version", BuildConfig.VERSION_NAME)
+            put("App Version", appVersion)
             put("Device", deviceInfo)
         }
 
         val endpointUrl = "https://formsubmit.co/ajax/$recipientEmail"
 
         try {
-            // Primary attempt: JSON AJAX request to FormSubmit
             val jsonPayload = JSONObject().apply {
                 fields.forEach { (k, v) -> put(k, v) }
             }
@@ -120,10 +163,17 @@ class FeedbackRepository(
 
             val primaryResult = executeFormSubmitRequest(jsonRequest)
             if (primaryResult is FeedbackSendResult.Success) {
-                return@withContext primaryResult
+                return@withContext if (savedToInbox) {
+                    FeedbackSendResult.Success(needsOwnerActivation = false)
+                } else {
+                    primaryResult
+                }
             }
 
-            // Fallback attempt: URL-encoded form body to the same FormSubmit AJAX endpoint
+            if (savedToInbox) {
+                return@withContext FeedbackSendResult.Success(needsOwnerActivation = false)
+            }
+
             val formBodyBuilder = okhttp3.FormBody.Builder()
             fields.forEach { (k, v) -> formBodyBuilder.add(k, v) }
             val formRequest = Request.Builder()
@@ -139,15 +189,23 @@ class FeedbackRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (_: UnknownHostException) {
-            FeedbackSendResult.Error("No internet connection. Please connect to the internet and try again.")
+            if (savedToInbox) FeedbackSendResult.Success(needsOwnerActivation = false)
+            else FeedbackSendResult.Error("No internet connection. Please connect to the internet and try again.")
         } catch (_: SocketTimeoutException) {
-            FeedbackSendResult.Error("The request timed out. Please try sending your feedback again.")
+            if (savedToInbox) FeedbackSendResult.Success(needsOwnerActivation = false)
+            else FeedbackSendResult.Error("The request timed out. Please try sending your feedback again.")
         } catch (e: IOException) {
-            Log.e(TAG, "Network error sending feedback", e)
-            FeedbackSendResult.Error("Could not reach the feedback service. Please try again in a moment.")
+            if (savedToInbox) FeedbackSendResult.Success(needsOwnerActivation = false)
+            else {
+                Log.e(TAG, "Network error sending feedback", e)
+                FeedbackSendResult.Error("Could not reach the feedback service. Please try again in a moment.")
+            }
         } catch (e: Exception) {
-            Log.e(TAG, "Unexpected error sending feedback", e)
-            FeedbackSendResult.Error("Something went wrong while sending feedback. Please try again.")
+            if (savedToInbox) FeedbackSendResult.Success(needsOwnerActivation = false)
+            else {
+                Log.e(TAG, "Unexpected error sending feedback", e)
+                FeedbackSendResult.Error("Something went wrong while sending feedback. Please try again.")
+            }
         }
     }
 
@@ -186,6 +244,7 @@ class FeedbackRepository(
 
     companion object {
         private const val TAG = "FeedbackRepository"
+        private const val INBOX_COLLECTION = "inboxMessages"
         private const val DEFAULT_RECIPIENT_EMAIL = "sameedjaved86@gmail.com"
         private const val FEEDBACK_ORIGIN = "https://tu.edu.pk"
         private const val FEEDBACK_REFERER = "https://tu.edu.pk/ordin-feedback"

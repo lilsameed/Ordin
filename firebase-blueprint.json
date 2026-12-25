@@ -240,6 +240,65 @@
         "updatedAtMillis": { "type": "integer" }
       },
       "required": ["active", "text", "scopeType", "updatedByName", "updatedByUid", "updatedAtMillis"]
+    },
+    "InboxMessage": {
+      "title": "InboxMessage",
+      "description": "Suggestion or feedback message submitted from the Ordin Android app into the Ordin Admin Inbox.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderEmail": { "type": "string" },
+        "userClass": { "type": "string" },
+        "category": { "type": "string" },
+        "subject": { "type": "string" },
+        "message": { "type": "string" },
+        "read": { "type": "boolean" },
+        "readAtMillis": { "type": "integer" },
+        "readByUid": { "type": "string" },
+        "createdAtMillis": { "type": "integer" },
+        "appVersion": { "type": "string" },
+        "deviceInfo": { "type": "string" }
+      },
+      "required": ["senderUid", "senderName", "senderEmail", "userClass", "category", "subject", "message", "read", "createdAtMillis"]
+    },
+    "DeletedItem": {
+      "title": "DeletedItem",
+      "description": "Deleted timetable or exam class snapshot retained for 30-day recovery by active admins.",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string" },
+        "facultyId": { "type": "string" },
+        "facultyName": { "type": "string" },
+        "itemCount": { "type": "integer" },
+        "summary": { "type": "string" },
+        "deletedAtMillis": { "type": "integer" },
+        "expiresAtMillis": { "type": "integer" },
+        "deletedByUid": { "type": "string" },
+        "deletedByName": { "type": "string" },
+        "deletedByUsername": { "type": "string" },
+        "sourceVersion": { "type": "string" },
+        "classes": { "type": "array" }
+      },
+      "required": ["kind", "facultyId", "facultyName", "itemCount", "summary", "deletedAtMillis", "expiresAtMillis", "deletedByUid", "deletedByName", "deletedByUsername", "classes"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only audit trail recording publish, restore, delete, and admin actions.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetSummary": { "type": "string" },
+        "facultyId": { "type": "string" },
+        "itemCount": { "type": "integer" },
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorUsername": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "createdAtMillis": { "type": "integer" }
+      },
+      "required": ["action", "targetType", "targetSummary", "actorUid", "actorName", "actorUsername", "actorRole", "createdAtMillis"]
     }
   },
   "firestore": {
@@ -260,6 +319,24 @@
         "$ref": "#/entities/CampusNotice"
       },
       "description": "Live campus notice banner for Ordin Home and the Android Home Screen Widget (public read; owner and subadmin write/delete)."
+    },
+    "/inboxMessages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/InboxMessage"
+      },
+      "description": "App suggestions/feedback created by signed-in users; readable, updatable (read status), and deletable only by active admins."
+    },
+    "/deletedItems/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/DeletedItem"
+      },
+      "description": "30-day recoverable deleted timetable and exam items accessible only to active admins."
+    },
+    "/auditLogs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/AuditLog"
+      },
+      "description": "Append-only admin audit log readable and creatable only by active admins; updates and deletes forbidden."
     },
     "/timetableFaculties/{facultyId}": {
       "schema": {

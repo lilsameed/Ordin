@@ -407,6 +407,201 @@ service cloud.firestore {
       allow delete: if isActiveAdmin() && isValidId(versionId);
     }
 
+    function isValidInboxMessageCreate(data) {
+      return data is map &&
+             data.keys().hasAll([
+               'senderUid',
+               'senderName',
+               'senderEmail',
+               'userClass',
+               'category',
+               'subject',
+               'message',
+               'read',
+               'createdAtMillis'
+             ]) &&
+             data.keys().hasOnly([
+               'senderUid',
+               'senderName',
+               'senderEmail',
+               'userClass',
+               'category',
+               'subject',
+               'message',
+               'read',
+               'createdAtMillis',
+               'appVersion',
+               'deviceInfo'
+             ]) &&
+             data.senderUid is string &&
+             data.senderUid == request.auth.uid &&
+             data.senderName is string &&
+             data.senderName.size() >= 1 &&
+             data.senderName.size() <= 120 &&
+             data.senderEmail is string &&
+             data.senderEmail.size() >= 3 &&
+             data.senderEmail.size() <= 160 &&
+             data.userClass is string &&
+             data.userClass.size() >= 1 &&
+             data.userClass.size() <= 140 &&
+             data.category in ['Bug report', 'Suggestion', 'Timetable issue', 'General'] &&
+             data.subject is string &&
+             data.subject.size() >= 1 &&
+             data.subject.size() <= 160 &&
+             data.message is string &&
+             data.message.size() >= 5 &&
+             data.message.size() <= 4000 &&
+             data.read == false &&
+             data.createdAtMillis is int &&
+             data.createdAtMillis > 0 &&
+             isOptionalShortString(data, 'appVersion', 60) &&
+             isOptionalShortString(data, 'deviceInfo', 120);
+    }
+
+    function isValidInboxMessageUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAtMillis', 'readByUid']) &&
+             request.resource.data.read is bool &&
+             (!('readAtMillis' in request.resource.data) || request.resource.data.readAtMillis == null || (request.resource.data.readAtMillis is int && request.resource.data.readAtMillis > 0)) &&
+             (!('readByUid' in request.resource.data) || request.resource.data.readByUid == null || request.resource.data.readByUid == request.auth.uid);
+    }
+
+    function isValidDeletedItemDoc(data) {
+      return data is map &&
+             data.keys().hasAll([
+               'kind',
+               'facultyId',
+               'facultyName',
+               'itemCount',
+               'summary',
+               'deletedAtMillis',
+               'expiresAtMillis',
+               'deletedByUid',
+               'deletedByName',
+               'deletedByUsername',
+               'classes'
+             ]) &&
+             data.keys().hasOnly([
+               'kind',
+               'facultyId',
+               'facultyName',
+               'itemCount',
+               'summary',
+               'deletedAtMillis',
+               'expiresAtMillis',
+               'deletedByUid',
+               'deletedByName',
+               'deletedByUsername',
+               'sourceVersion',
+               'classes'
+             ]) &&
+             data.kind in ['timetable', 'exams'] &&
+             isValidFacultyId(data.facultyId) &&
+             data.facultyName is string &&
+             data.facultyName.size() >= 1 &&
+             data.facultyName.size() <= 120 &&
+             data.itemCount is int &&
+             data.itemCount >= 1 &&
+             data.itemCount <= 500 &&
+             data.summary is string &&
+             data.summary.size() >= 1 &&
+             data.summary.size() <= 300 &&
+             data.deletedAtMillis is int &&
+             data.deletedAtMillis > 0 &&
+             data.expiresAtMillis is int &&
+             data.expiresAtMillis > data.deletedAtMillis &&
+             (data.expiresAtMillis - data.deletedAtMillis) <= 2678400000 &&
+             data.deletedByUid == request.auth.uid &&
+             data.deletedByName is string &&
+             data.deletedByName.size() >= 1 &&
+             data.deletedByName.size() <= 120 &&
+             isValidUsername(data.deletedByUsername) &&
+             isOptionalShortString(data, 'sourceVersion', 120) &&
+             data.classes is list &&
+             data.classes.size() >= 1 &&
+             data.classes.size() <= 500;
+    }
+
+    function isValidAuditLogDoc(data) {
+      return data is map &&
+             data.keys().hasAll([
+               'action',
+               'targetType',
+               'targetSummary',
+               'actorUid',
+               'actorName',
+               'actorUsername',
+               'actorRole',
+               'createdAtMillis'
+             ]) &&
+             data.keys().hasOnly([
+               'action',
+               'targetType',
+               'targetSummary',
+               'facultyId',
+               'itemCount',
+               'actorUid',
+               'actorName',
+               'actorUsername',
+               'actorRole',
+               'createdAtMillis'
+             ]) &&
+             data.action in [
+               'publish',
+               'restore',
+               'delete',
+               'delete_all',
+               'restore_trash',
+               'purge_trash',
+               'holiday_save',
+               'holiday_delete',
+               'notice_save',
+               'notice_clear',
+               'inbox_delete',
+               'admin_add',
+               'admin_toggle',
+               'admin_remove'
+             ] &&
+             data.targetType in ['timetable', 'exams', 'holiday', 'notice', 'inbox', 'admin'] &&
+             data.targetSummary is string &&
+             data.targetSummary.size() >= 1 &&
+             data.targetSummary.size() <= 300 &&
+             (!('facultyId' in data) || data.facultyId == null || data.facultyId == '' || isValidFacultyId(data.facultyId)) &&
+             (!('itemCount' in data) || data.itemCount == null || (data.itemCount is int && data.itemCount >= 0 && data.itemCount <= 15000)) &&
+             data.actorUid == request.auth.uid &&
+             data.actorName is string &&
+             data.actorName.size() >= 1 &&
+             data.actorName.size() <= 120 &&
+             isValidUsername(data.actorUsername) &&
+             data.actorRole in ['owner', 'subadmin'] &&
+             data.createdAtMillis is int &&
+             data.createdAtMillis > 0;
+    }
+
+    // --- Admin Inbox (suggestions and feedback submitted from the Ordin app) ---
+    // Any signed-in app user can create a suggestion addressed to themselves (senderUid == auth.uid).
+    // Only active owner and subadmins can read, mark read/unread, or delete inbox messages.
+    match /inboxMessages/{messageId} {
+      allow get, list: if isActiveAdmin();
+      allow create: if isSignedIn() && isValidId(messageId) && isValidInboxMessageCreate(request.resource.data);
+      allow update: if isActiveAdmin() && isValidId(messageId) && isValidInboxMessageUpdate();
+      allow delete: if isActiveAdmin() && isValidId(messageId);
+    }
+
+    // --- 30-day Recoverable Deleted Items (Timetable & Exam Date Sheet bulk/single deletes) ---
+    match /deletedItems/{itemId} {
+      allow get, list: if isActiveAdmin();
+      allow create: if isActiveAdmin() && isValidId(itemId) && isValidDeletedItemDoc(request.resource.data);
+      allow update: if false;
+      allow delete: if isActiveAdmin() && isValidId(itemId);
+    }
+
+    // --- Append-only Audit Log (records publish, restore, delete, and admin actions) ---
+    match /auditLogs/{logId} {
+      allow get, list: if isActiveAdmin();
+      allow create: if isActiveAdmin() && isValidId(logId) && isValidAuditLogDoc(request.resource.data);
+      allow update, delete: if false;
+    }
+
     // Ingest logs remain inaccessible from clients.
     match /ingestLogs/{logId} {
       allow read, write: if false;

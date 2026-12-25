@@ -20,6 +20,9 @@ export const ADMINS_COLLECTION = "admins";
 export const HOLIDAYS_COLLECTION = "holidays";
 export const CAMPUS_NOTICES_COLLECTION = "campusNotices";
 export const CAMPUS_NOTICE_DOC_ID = "current";
+export const INBOX_COLLECTION = "inboxMessages";
+export const DELETED_ITEMS_COLLECTION = "deletedItems";
+export const AUDIT_LOGS_COLLECTION = "auditLogs";
 
 // Separate per-faculty collections (publishing Sciences never touches Computing)
 export const TIMETABLE_FACULTIES_COLLECTION = "timetableFaculties";
@@ -32,3 +35,11 @@ export const LEGACY_EXAM_COLLECTION = "examDateSheets";
 export const LEGACY_LATEST_DOC_ID = "latest";
 
 export const MAX_HISTORY_VERSIONS = 5;
+export const TRASH_RETENTION_DAYS = 30;
+export const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+export const SESSION_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+export const SESSION_WARNING_BEFORE_MS = 30 * 1000;
+export const NOTIFICATION_AUTO_DISMISS_MS = 3000;
+export const MAX_UPLOAD_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_UPLOAD_ROWS = 5000;
+

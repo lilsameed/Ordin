@@ -2164,10 +2164,16 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             user.displayName?.ifBlank { null } ?: senderEmail.substringBefore("@")
         }
         val profileSummary = when (val p = userProfile.value) {
-            is UserProfile.Student -> "Student: ${p.programCode} Sem ${p.semester} (${p.shift}${p.section?.let { " $it" }.orEmpty()})"
+            is UserProfile.Student -> {
+                val sec = p.section?.takeIf { it.isNotBlank() } ?: if (p.shift.equals("second", true)) "SS" else "R"
+                "${p.programCode} Sem ${p.semester} ($sec)"
+            }
             is UserProfile.Teacher -> "Teacher: ${p.teacherName} (${p.department})"
             null -> "No class selected"
         }
+
+        val firebaseUid = auth?.currentUser?.uid
+        val db = firestore
 
         viewModelScope.launch {
             val res = feedbackRepository.sendFeedback(
@@ -2176,7 +2182,9 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 category = category,
                 subject = subject,
                 message = message,
-                userProfileSummary = profileSummary
+                userProfileSummary = profileSummary,
+                senderUid = firebaseUid,
+                firestore = db
             )
             onResult(res)
         }

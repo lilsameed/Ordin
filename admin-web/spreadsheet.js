@@ -320,8 +320,15 @@ async function inflateRawBytes(compressed) {
   return new Uint8Array(await response.arrayBuffer());
 }
 
+const MAX_ZIP_ENTRIES = 500;
+const MAX_INFLATED_BYTES = 25 * 1024 * 1024;
+const MAX_SPREADSHEET_ROWS = 5000;
+
 async function readZipEntries(arrayBuffer) {
   const bytes = arrayBuffer instanceof Uint8Array ? arrayBuffer : new Uint8Array(arrayBuffer);
+  if (bytes.length > 12 * 1024 * 1024) {
+    throw new Error("File is too large to process safely (max 10 MB).");
+  }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
   // Locate End of Central Directory (search backwards up to 65KB)
@@ -338,6 +345,9 @@ async function readZipEntries(arrayBuffer) {
   }
 
   const cdCount = view.getUint16(eocdOffset + 10, true);
+  if (cdCount > MAX_ZIP_ENTRIES) {
+    throw new Error("This .xlsx file contains too many internal entries and was rejected for safety.");
+  }
   let cdPos = view.getUint32(eocdOffset + 16, true);
   const entries = new Map();
 
@@ -347,15 +357,20 @@ async function readZipEntries(arrayBuffer) {
     }
     const method = view.getUint16(cdPos + 10, true);
     const compSize = view.getUint32(cdPos + 20, true);
+    const uncompSize = view.getUint32(cdPos + 24, true);
     const nameLen = view.getUint16(cdPos + 28, true);
     const extraLen = view.getUint16(cdPos + 30, true);
     const commentLen = view.getUint16(cdPos + 32, true);
     const localOffset = view.getUint32(cdPos + 42, true);
 
+    if (uncompSize > MAX_INFLATED_BYTES) {
+      throw new Error("This .xlsx file expands beyond the safe size limit and was rejected.");
+    }
+
     const name = TEXT_DECODER.decode(bytes.subarray(cdPos + 46, cdPos + 46 + nameLen));
     cdPos += 46 + nameLen + extraLen + commentLen;
 
-    entries.set(name, { method, compSize, localOffset });
+    entries.set(name, { method, compSize, uncompSize, localOffset });
   }
 
   async function extractText(name) {
@@ -379,6 +394,9 @@ async function readZipEntries(arrayBuffer) {
     const lNameLen = view.getUint16(lPos + 26, true);
     const lExtraLen = view.getUint16(lPos + 28, true);
     const dataStart = lPos + 30 + lNameLen + lExtraLen;
+    if (dataStart + meta.compSize > bytes.length) {
+      throw new Error(`Corrupted ZIP entry bounds: ${name}`);
+    }
     const raw = bytes.subarray(dataStart, dataStart + meta.compSize);
 
     if (meta.method === 0) {
@@ -386,6 +404,9 @@ async function readZipEntries(arrayBuffer) {
     }
     if (meta.method === 8) {
       const inflated = await inflateRawBytes(raw);
+      if (inflated.length > MAX_INFLATED_BYTES) {
+        throw new Error("Decompressed worksheet exceeded safe size limit.");
+      }
       return TEXT_DECODER.decode(inflated);
     }
     throw new Error(`Unsupported .xlsx compression method (${meta.method}). Please re-save as .xlsx or .csv.`);
@@ -563,6 +584,17 @@ export async function readXlsxBuffer(arrayBuffer, preferredSheetName) {
   };
 }
 
+function sanitizeSpreadsheetRows(rows) {
+  if (rows.length > MAX_SPREADSHEET_ROWS + 1) {
+    throw new Error(`This spreadsheet has ${rows.length} rows, which exceeds the safe limit of ${MAX_SPREADSHEET_ROWS} rows.`);
+  }
+  return rows.map((row) =>
+    Array.isArray(row)
+      ? row.map((cell) => String(cell ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ""))
+      : []
+  );
+}
+
 export async function readSpreadsheetInput(input, fileName, preferredSheetName) {
   const lowerName = String(fileName || "").toLowerCase();
   if (lowerName.endsWith(".csv")) {
@@ -570,17 +602,20 @@ export async function readSpreadsheetInput(input, fileName, preferredSheetName) 
       typeof input === "string"
         ? input
         : TEXT_DECODER.decode(input instanceof Uint8Array ? input : new Uint8Array(input));
+    if (text.length > 12 * 1024 * 1024) {
+      throw new Error("CSV file is too large to process safely (max 10 MB).");
+    }
     return {
       format: "csv",
       sheetName: "CSV",
       availableSheets: ["CSV"],
-      rows: parseCsvText(text),
+      rows: sanitizeSpreadsheetRows(parseCsvText(text)),
       sheetWarning: null
     };
   }
   if (lowerName.endsWith(".xlsx")) {
     const result = await readXlsxBuffer(input, preferredSheetName);
-    return { format: "xlsx", ...result };
+    return { format: "xlsx", ...result, rows: sanitizeSpreadsheetRows(result.rows) };
   }
   throw new Error(
     `Unsupported file "${fileName}". Please upload exactly ONE .xlsx or .csv file.`
