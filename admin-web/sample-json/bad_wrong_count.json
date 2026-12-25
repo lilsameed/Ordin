@@ -1,0 +1,35 @@
+{
+  "schema": "ordin.timetable.v1",
+  "university": "Thal University Bhakkar",
+  "faculty": "Faculty of Computing",
+  "department": "Department of Computer Science & IT",
+  "term": "Fall 2026",
+  "effectiveFrom": null,
+  "part": 1,
+  "totalParts": 1,
+  "classes": [
+    {
+      "program": "BSCS",
+      "semester": 2,
+      "section": "R",
+      "session": null,
+      "entries": [
+        {
+          "day": "Monday",
+          "start": "08:00",
+          "end": "09:00",
+          "code": "CS-201",
+          "title": "OOP",
+          "teacher": "Mr. Ali",
+          "room": "R101",
+          "type": "lecture",
+          "frequency": "weekly",
+          "note": null,
+          "source": "bad.json"
+        }
+      ]
+    }
+  ],
+  "issues": [],
+  "summary": { "classes": 1, "entries": 99 }
+}

@@ -1,0 +1,50 @@
+{
+  "schema": "ordin.timetable.v1",
+  "university": "Thal University Bhakkar",
+  "faculty": "Faculty of Computing",
+  "department": "Department of Computer Science & IT",
+  "term": "Fall 2026",
+  "effectiveFrom": "2026-09-07",
+  "part": 2,
+  "totalParts": 2,
+  "classes": [
+    {
+      "program": "BSIT",
+      "semester": 5,
+      "section": "SS1",
+      "session": "2024-2028",
+      "entries": [
+        {
+          "day": "Saturday",
+          "start": "17:30",
+          "end": "19:30",
+          "code": "ITCC-305",
+          "title": "Cloud Systems",
+          "teacher": "Ms. Seemal Niazi",
+          "room": "R221",
+          "type": "lecture",
+          "frequency": "weekly",
+          "note": "Evening weekend session",
+          "source": "cs_fall_2026.pdf, page 2, cell B4"
+        },
+        {
+          "day": "Sunday",
+          "start": "10:00",
+          "end": "12:00",
+          "code": "ITCC-306",
+          "title": "Network Lab",
+          "teacher": "Mr. Najaf Ali Khan",
+          "room": "NetLab",
+          "type": "lab",
+          "frequency": "weekly",
+          "note": null,
+          "source": "cs_fall_2026.pdf, page 2, cell C4"
+        }
+      ]
+    }
+  ],
+  "issues": [
+    { "file": "cs_fall_2026.pdf", "location": "page 2, cell C4", "problem": "Verify course code ITCC-306" }
+  ],
+  "summary": { "classes": 1, "entries": 2 }
+}

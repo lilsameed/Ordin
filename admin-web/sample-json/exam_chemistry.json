@@ -1,0 +1,34 @@
+{
+  "schema": "ordin.exams.v1",
+  "university": "Thal University Bhakkar",
+  "faculty": "Faculty of Sciences",
+  "department": "Department of Chemistry",
+  "examName": "Final Term Fall 2026",
+  "term": "Fall 2026",
+  "part": 1,
+  "totalParts": 1,
+  "classes": [
+    {
+      "program": "BS Chemistry",
+      "semester": 1,
+      "section": "R",
+      "room": "Chem-Hall",
+      "papers": [
+        {
+          "date": "2027-01-02",
+          "start": "09:00",
+          "end": "12:00",
+          "code": "CHEM-101",
+          "title": "Inorganic Chemistry",
+          "teacher": "Dr. Ayesha Noor",
+          "room": null,
+          "starred": false,
+          "note": null,
+          "source": "chem_exam.pdf, page 1, B2"
+        }
+      ]
+    }
+  ],
+  "issues": [],
+  "summary": { "classes": 1, "papers": 1 }
+}

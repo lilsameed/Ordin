@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Ordin</string>
+    <string name="app_subtitle">Thal University Bhakkar</string>
+    <string name="widget_name">Ordin Live Schedule</string>
+    <string name="widget_description">Live classes, exam papers, holidays, and campus notices. Resize from 4×2 next-up card to 4×4 full day.</string>
+    <string name="widget_refresh_cd">Refresh widget</string>
+</resources>

@@ -1,0 +1,56 @@
+{
+  "schema": "ordin.timetable.v1",
+  "university": "Thal University Bhakkar",
+  "faculty": "Faculty of Sciences",
+  "department": "Department of Chemistry",
+  "term": "Fall 2026",
+  "effectiveFrom": "2026-09-07",
+  "part": 1,
+  "totalParts": 1,
+  "classes": [
+    {
+      "program": "BS Chemistry",
+      "semester": 1,
+      "section": "R",
+      "session": null,
+      "entries": [
+        {
+          "day": "Tuesday",
+          "start": "09:00",
+          "end": "10:30",
+          "code": "CHEM-101",
+          "title": "Inorganic Chemistry",
+          "teacher": "Dr. Ayesha Noor",
+          "room": "Chem-1",
+          "type": "lecture",
+          "frequency": "weekly",
+          "note": null,
+          "source": "chem.xlsx, Sheet1, B2"
+        }
+      ]
+    },
+    {
+      "program": "MS Chemistry",
+      "semester": 1,
+      "section": "SS",
+      "session": null,
+      "entries": [
+        {
+          "day": "Thursday",
+          "start": "15:00",
+          "end": "17:00",
+          "code": "CHEM-701",
+          "title": "Advanced Spectroscopy",
+          "teacher": "Dr. Tariq Mehmood",
+          "room": "Chem-Lab-2",
+          "type": "practical",
+          "frequency": "alternate",
+          "note": "Alternate week practical",
+          "source": "chem.xlsx, Sheet1, D4"
+        }
+      ]
+    }
+  ],
+  "issues": [],
+  "summary": { "classes": 2, "entries": 2 }
+}

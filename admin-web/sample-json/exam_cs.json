@@ -1,0 +1,46 @@
+{
+  "schema": "ordin.exams.v1",
+  "university": "Thal University Bhakkar",
+  "faculty": "Faculty of Computing",
+  "department": "Department of Computer Science & IT",
+  "examName": "Final Term Fall 2026",
+  "term": "Fall 2026",
+  "part": 1,
+  "totalParts": 1,
+  "classes": [
+    {
+      "program": "BSCS",
+      "semester": 1,
+      "section": "R",
+      "room": "R112",
+      "papers": [
+        {
+          "date": "2026-12-28",
+          "start": "09:00",
+          "end": "11:00",
+          "code": "COMP-5101",
+          "title": "Programming Fundamentals",
+          "teacher": "Mr. Jahanzaib Ali Khan",
+          "room": null,
+          "starred": false,
+          "note": null,
+          "source": "exams.pdf, page 1, C3"
+        },
+        {
+          "date": "2026-12-28",
+          "start": "14:00",
+          "end": "16:00",
+          "code": "GENR-5102",
+          "title": "Islamic Studies",
+          "teacher": "Dr. Hafiz Nasir",
+          "room": "Hall A",
+          "starred": true,
+          "note": "Repeaters only",
+          "source": "exams.pdf, page 1, D3"
+        }
+      ]
+    }
+  ],
+  "issues": [],
+  "summary": { "classes": 1, "papers": 2 }
+}

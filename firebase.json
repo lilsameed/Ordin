@@ -1,0 +1,40 @@
+{
+  "firestore": [
+    {
+      "database": "ai-studio-android-classflo-ac36b2d1-5cc5-4c7f-bd18-031dbd05e4ab",
+      "rules": "firestore.rules"
+    }
+  ],
+  "hosting": {
+    "site": "ordin-admin",
+    "public": "admin-web",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**",
+      "**/*.test.mjs",
+      "**/*.test.js",
+      "sample-json/**"
+    ],
+    "headers": [
+      {
+        "source": "/@(index.html|*.js|*.css)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, must-revalidate"
+          }
+        ]
+      }
+    ]
+  },
+  "emulators": {
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8085
+    },
+    "ui": {
+      "enabled": false
+    }
+  }
+}

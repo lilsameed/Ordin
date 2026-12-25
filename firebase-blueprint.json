@@ -1,0 +1,295 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized administrator record keyed by Firebase Auth UID. Two roles only: owner and subadmin. Uses username (3-20 lowercase chars) and never stores passwords or Gmail addresses.",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "description": "Lowercase administrator username (3-20 chars, letters, numbers, dot, underscore)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Administrator full name."
+        },
+        "role": {
+          "type": "string",
+          "description": "owner or subadmin"
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this administrator currently has active access."
+        },
+        "createdAtMillis": {
+          "type": "integer"
+        },
+        "updatedAtMillis": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "username",
+        "name",
+        "role",
+        "active"
+      ]
+    },
+    "Holiday": {
+      "title": "Holiday",
+      "description": "Published university, faculty, department, or program holiday that cancels lectures (never exams) on inclusive startDate..endDate.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Holiday title displayed to students and admins."
+        },
+        "startDate": {
+          "type": "string",
+          "description": "Inclusive start date in YYYY-MM-DD format."
+        },
+        "endDate": {
+          "type": "string",
+          "description": "Inclusive end date in YYYY-MM-DD format (>= startDate)."
+        },
+        "scopeType": {
+          "type": "string",
+          "description": "university, faculty, department, or program"
+        },
+        "facultyId": {
+          "type": "string"
+        },
+        "facultyName": {
+          "type": "string"
+        },
+        "department": {
+          "type": "string"
+        },
+        "program": {
+          "type": "string"
+        },
+        "createdByName": {
+          "type": "string"
+        },
+        "createdByEmail": {
+          "type": "string"
+        },
+        "createdByUid": {
+          "type": "string"
+        },
+        "updatedByName": {
+          "type": "string"
+        },
+        "updatedByUid": {
+          "type": "string"
+        },
+        "createdAtMillis": {
+          "type": "integer"
+        },
+        "updatedAtMillis": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "title",
+        "startDate",
+        "endDate",
+        "scopeType",
+        "createdByName",
+        "createdByUid",
+        "createdAtMillis",
+        "updatedAtMillis"
+      ]
+    },
+    "TimetableVersion": {
+      "title": "TimetableVersion",
+      "description": "Published timetable snapshot containing Android-compatible TimetableData and version metadata.",
+      "type": "object",
+      "properties": {
+        "facultyId": {
+          "type": "string"
+        },
+        "facultyName": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "description": "Human-readable timetable version label."
+        },
+        "updatedAtMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds timestamp when this version was published or restored."
+        },
+        "totalClasses": {
+          "type": "integer"
+        },
+        "totalLectures": {
+          "type": "integer"
+        },
+        "sourceFileName": {
+          "type": "string"
+        },
+        "publishedBy": {
+          "type": "string"
+        },
+        "timetableData": {
+          "type": "object",
+          "description": "Structured TimetableData object matching Android TimetableModels.kt."
+        }
+      },
+      "required": [
+        "version",
+        "updatedAtMillis",
+        "timetableData"
+      ]
+    },
+    "ExamDateSheetVersion": {
+      "title": "ExamDateSheetVersion",
+      "description": "Published exam date sheet snapshot containing Android-compatible ExamDateSheet data and version metadata.",
+      "type": "object",
+      "properties": {
+        "facultyId": {
+          "type": "string"
+        },
+        "facultyName": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "updatedAtMillis": {
+          "type": "integer"
+        },
+        "totalClasses": {
+          "type": "integer"
+        },
+        "totalPapers": {
+          "type": "integer"
+        },
+        "sourceFileName": {
+          "type": "string"
+        },
+        "publishedBy": {
+          "type": "string"
+        },
+        "classesContinueDuringExams": {
+          "type": "boolean"
+        },
+        "examData": {
+          "type": "object",
+          "description": "Structured ExamDateSheet matching Android ExamModels.kt."
+        }
+      },
+      "required": [
+        "version",
+        "updatedAtMillis",
+        "examData"
+      ]
+    },
+    "UserProfileDoc": {
+      "title": "UserProfileDoc",
+      "description": "Per-user saved class or teacher profile and cached provider avatar URL.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "description": "student or teacher"
+        },
+        "department": {
+          "type": "string"
+        },
+        "programCode": {
+          "type": "string"
+        },
+        "programName": {
+          "type": "string"
+        },
+        "semester": {
+          "type": "integer"
+        },
+        "shift": {
+          "type": "string"
+        },
+        "section": {
+          "type": "string"
+        },
+        "teacherName": {
+          "type": "string"
+        },
+        "teacherKey": {
+          "type": "string"
+        },
+        "providerPhotoUrl": {
+          "type": "string"
+        }
+      }
+    },
+    "CampusNotice": {
+      "title": "CampusNotice",
+      "description": "Optional short live campus notice banner shown on the Ordin Home screen and Android Home Screen Widget.",
+      "type": "object",
+      "properties": {
+        "active": { "type": "boolean" },
+        "text": { "type": "string" },
+        "scopeType": { "type": "string", "description": "university or faculty" },
+        "facultyId": { "type": "string" },
+        "facultyName": { "type": "string" },
+        "expiresOn": { "type": "string", "description": "Optional inclusive YYYY-MM-DD expiry date." },
+        "updatedByName": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" }
+      },
+      "required": ["active", "text", "scopeType", "updatedByName", "updatedByUid", "updatedAtMillis"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Admin authorization records keyed by Firebase Auth UID. Owner-managed; two roles only (owner and subadmin)."
+    },
+    "/holidays/{holidayId}": {
+      "schema": {
+        "$ref": "#/entities/Holiday"
+      },
+      "description": "Published holidays (public read; owner and active subadmins can create, update, and delete)."
+    },
+    "/campusNotices/current": {
+      "schema": {
+        "$ref": "#/entities/CampusNotice"
+      },
+      "description": "Live campus notice banner for Ordin Home and the Android Home Screen Widget (public read; owner and subadmin write/delete)."
+    },
+    "/timetableFaculties/{facultyId}": {
+      "schema": {
+        "$ref": "#/entities/TimetableVersion"
+      },
+      "description": "Per-faculty live timetables (public read, owner/subadmin publish/update/delete) with /versions/{versionId} history."
+    },
+    "/examFaculties/{facultyId}": {
+      "schema": {
+        "$ref": "#/entities/ExamDateSheetVersion"
+      },
+      "description": "Per-faculty live exam date sheets (public read, owner/subadmin publish/update/delete) with /versions/{versionId} history."
+    },
+    "/timetableVersions/{versionId}": {
+      "schema": {
+        "$ref": "#/entities/TimetableVersion"
+      },
+      "description": "Legacy CS & IT live timetable at document ID 'latest' (public read, owner/subadmin write/delete) and historical snapshots."
+    },
+    "/examDateSheets/{versionId}": {
+      "schema": {
+        "$ref": "#/entities/ExamDateSheetVersion"
+      },
+      "description": "Legacy CS & IT live exam date sheet at document ID 'latest' (public read, owner/subadmin write/delete) and historical snapshots."
+    },
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfileDoc"
+      },
+      "description": "Owner-only user profile document keyed by Firebase Auth UID."
+    }
+  }
+}

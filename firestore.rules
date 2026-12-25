@@ -1,0 +1,420 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFacultyId(id) {
+      return id in ['computing', 'sciences', 'management', 'arts', 'social'];
+    }
+
+    function isValidDateKey(value) {
+      return value is string && value.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    // Username: lowercase, 3 to 20 chars, letters, numbers, dot and underscore only.
+    function isValidUsername(value) {
+      return value is string &&
+             value.matches('^[a-z0-9._]{3,20}$') &&
+             !value.matches('^\\..*') &&
+             !value.matches('.*\\.$') &&
+             !value.matches('.*\\.\\..*');
+    }
+
+    // Admin accounts must use Firebase Auth password sign-in with the internal
+    // username@admin.ordin.local domain so Google accounts used in the Ordin app
+    // can never obtain admin access.
+    function isAdminAuthAccount() {
+      return isSignedIn() &&
+             request.auth.token.firebase.sign_in_provider == 'password' &&
+             request.auth.token.email is string &&
+             request.auth.token.email.lower().matches('^[a-z0-9._]{3,20}@admin\\.ordin\\.local$');
+    }
+
+    // Two roles only (owner and subadmin), decided strictly from the admins/{uid} document.
+    function hasActiveAdminRole(expectedRole) {
+      return isAdminAuthAccount() &&
+             exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true &&
+             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == expectedRole &&
+             isValidUsername(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.username) &&
+             request.auth.token.email.lower() == (get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.username + '@admin.ordin.local');
+    }
+
+    function isOwner() {
+      return hasActiveAdminRole('owner');
+    }
+
+    function isActiveSubAdmin() {
+      return hasActiveAdminRole('subadmin');
+    }
+
+    function isActiveAdmin() {
+      return isOwner() || isActiveSubAdmin();
+    }
+
+    function isValidAdminDoc(data) {
+      return data is map &&
+             data.keys().hasAll(['username', 'name', 'role', 'active']) &&
+             data.keys().hasOnly([
+               'username',
+               'name',
+               'role',
+               'active',
+               'createdAtMillis',
+               'updatedAtMillis'
+             ]) &&
+             isValidUsername(data.username) &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 120 &&
+             data.role in ['owner', 'subadmin'] &&
+             data.active is bool &&
+             (!('createdAtMillis' in data) || (data.createdAtMillis is int && data.createdAtMillis > 0)) &&
+             (!('updatedAtMillis' in data) || (data.updatedAtMillis is int && data.updatedAtMillis > 0));
+    }
+
+    function isOptionalShortString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidHolidayScope(data) {
+      return (data.scopeType == 'university' &&
+                (!('facultyId' in data) || data.facultyId == null || data.facultyId == '') &&
+                (!('department' in data) || data.department == null || data.department == '') &&
+                (!('program' in data) || data.program == null || data.program == '')) ||
+             (data.scopeType == 'faculty' &&
+                'facultyId' in data &&
+                isValidFacultyId(data.facultyId) &&
+                (!('department' in data) || data.department == null || data.department == '') &&
+                (!('program' in data) || data.program == null || data.program == '')) ||
+             (data.scopeType == 'department' &&
+                'facultyId' in data &&
+                isValidFacultyId(data.facultyId) &&
+                'department' in data &&
+                data.department is string &&
+                data.department.size() >= 1 &&
+                data.department.size() <= 120 &&
+                (!('program' in data) || data.program == null || data.program == '')) ||
+             (data.scopeType == 'program' &&
+                'facultyId' in data &&
+                isValidFacultyId(data.facultyId) &&
+                'program' in data &&
+                data.program is string &&
+                data.program.size() >= 1 &&
+                data.program.size() <= 120);
+    }
+
+    function isValidHolidayDoc(data) {
+      return data is map &&
+             data.keys().hasAll([
+               'title',
+               'startDate',
+               'endDate',
+               'scopeType',
+               'createdByName',
+               'createdByUid',
+               'createdAtMillis',
+               'updatedAtMillis'
+             ]) &&
+             data.keys().hasOnly([
+               'title',
+               'startDate',
+               'endDate',
+               'scopeType',
+               'facultyId',
+               'facultyName',
+               'department',
+               'program',
+               'createdByName',
+               'createdByEmail',
+               'createdByUid',
+               'updatedByName',
+               'updatedByUid',
+               'createdAtMillis',
+               'updatedAtMillis'
+             ]) &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 140 &&
+             isValidDateKey(data.startDate) &&
+             isValidDateKey(data.endDate) &&
+             data.endDate >= data.startDate &&
+             data.scopeType in ['university', 'faculty', 'department', 'program'] &&
+             isValidHolidayScope(data) &&
+             isOptionalShortString(data, 'facultyName', 120) &&
+             isOptionalShortString(data, 'department', 120) &&
+             isOptionalShortString(data, 'program', 120) &&
+             data.createdByName is string &&
+             data.createdByName.size() >= 1 &&
+             data.createdByName.size() <= 120 &&
+             isOptionalShortString(data, 'createdByEmail', 160) &&
+             data.createdByUid is string &&
+             data.createdByUid.size() >= 1 &&
+             data.createdByUid.size() <= 128 &&
+             isOptionalShortString(data, 'updatedByName', 120) &&
+             isOptionalShortString(data, 'updatedByUid', 128) &&
+             data.createdAtMillis is int &&
+             data.createdAtMillis > 0 &&
+             data.updatedAtMillis is int &&
+             data.updatedAtMillis > 0;
+    }
+
+    function isValidCampusNoticeDoc(data) {
+      return data is map &&
+             data.keys().hasAll([
+               'active',
+               'text',
+               'scopeType',
+               'updatedByName',
+               'updatedByUid',
+               'updatedAtMillis'
+             ]) &&
+             data.keys().hasOnly([
+               'active',
+               'text',
+               'scopeType',
+               'facultyId',
+               'facultyName',
+               'expiresOn',
+               'updatedByName',
+               'updatedByUid',
+               'updatedAtMillis'
+             ]) &&
+             data.active is bool &&
+             data.text is string &&
+             data.text.size() <= 140 &&
+             (!data.active || data.text.size() >= 1) &&
+             data.scopeType in ['university', 'faculty'] &&
+             (
+               (data.scopeType == 'university' &&
+                 (!('facultyId' in data) || data.facultyId == null || data.facultyId == '')) ||
+               (data.scopeType == 'faculty' &&
+                 'facultyId' in data &&
+                 isValidFacultyId(data.facultyId))
+             ) &&
+             isOptionalShortString(data, 'facultyName', 120) &&
+             (!('expiresOn' in data) || data.expiresOn == null || data.expiresOn == '' || isValidDateKey(data.expiresOn)) &&
+             data.updatedByName is string &&
+             data.updatedByName.size() >= 1 &&
+             data.updatedByName.size() <= 120 &&
+             data.updatedByUid is string &&
+             data.updatedByUid.size() >= 1 &&
+             data.updatedByUid.size() <= 128 &&
+             data.updatedAtMillis is int &&
+             data.updatedAtMillis > 0;
+    }
+
+    function isValidTimetableData(td) {
+      return td is map &&
+             td.keys().hasAll(['meta', 'timeSlots', 'days', 'classes', 'timetable']) &&
+             td.keys().hasOnly(['meta', 'timeSlots', 'days', 'classes', 'timetable']) &&
+             td.meta is map &&
+             td.timeSlots is list &&
+             td.timeSlots.size() <= 120 &&
+             td.days is list &&
+             td.days.size() >= 1 &&
+             td.days.size() <= 7 &&
+             td.classes is list &&
+             td.classes.size() >= 1 &&
+             td.classes.size() <= 500 &&
+             td.timetable is map;
+    }
+
+    function isValidTimetableVersion(data) {
+      return data is map &&
+             data.keys().hasAll(['version', 'updatedAtMillis', 'timetableData']) &&
+             data.keys().hasOnly([
+               'facultyId',
+               'facultyName',
+               'version',
+               'updatedAtMillis',
+               'totalClasses',
+               'totalLectures',
+               'sourceFileName',
+               'publishedBy',
+               'timetableData'
+             ]) &&
+             (!('facultyId' in data) || isValidFacultyId(data.facultyId)) &&
+             (!('facultyName' in data) || (data.facultyName is string && data.facultyName.size() <= 120)) &&
+             data.version is string &&
+             data.version.size() >= 1 &&
+             data.version.size() <= 120 &&
+             data.updatedAtMillis is int &&
+             data.updatedAtMillis > 0 &&
+             (!('totalClasses' in data) || (data.totalClasses is int && data.totalClasses >= 1 && data.totalClasses <= 500)) &&
+             (!('totalLectures' in data) || (data.totalLectures is int && data.totalLectures >= 0 && data.totalLectures <= 15000)) &&
+             (!('sourceFileName' in data) || data.sourceFileName == null || (data.sourceFileName is string && data.sourceFileName.size() <= 200)) &&
+             (!('publishedBy' in data) || data.publishedBy == null || (data.publishedBy is string && data.publishedBy.size() <= 120)) &&
+             isValidTimetableData(data.timetableData);
+    }
+
+    function isValidExamData(ed) {
+      return ed is map &&
+             ed.keys().hasAll(['title', 'version', 'classes']) &&
+             ed.keys().hasOnly(['title', 'version', 'classes']) &&
+             ed.title is string &&
+             ed.title.size() >= 1 &&
+             ed.title.size() <= 200 &&
+             ed.version is int &&
+             ed.version >= 1 &&
+             ed.classes is list &&
+             ed.classes.size() >= 1 &&
+             ed.classes.size() <= 500;
+    }
+
+    function isValidExamDateSheetVersion(data) {
+      return data is map &&
+             data.keys().hasAll(['version', 'updatedAtMillis', 'examData']) &&
+             data.keys().hasOnly([
+               'facultyId',
+               'facultyName',
+               'version',
+               'updatedAtMillis',
+               'totalClasses',
+               'totalPapers',
+               'sourceFileName',
+               'publishedBy',
+               'classesContinueDuringExams',
+               'examData'
+             ]) &&
+             (!('facultyId' in data) || isValidFacultyId(data.facultyId)) &&
+             (!('facultyName' in data) || (data.facultyName is string && data.facultyName.size() <= 120)) &&
+             data.version is string &&
+             data.version.size() >= 1 &&
+             data.version.size() <= 120 &&
+             data.updatedAtMillis is int &&
+             data.updatedAtMillis > 0 &&
+             (!('totalClasses' in data) || (data.totalClasses is int && data.totalClasses >= 1 && data.totalClasses <= 500)) &&
+             (!('totalPapers' in data) || (data.totalPapers is int && data.totalPapers >= 0 && data.totalPapers <= 15000)) &&
+             (!('sourceFileName' in data) || data.sourceFileName == null || (data.sourceFileName is string && data.sourceFileName.size() <= 200)) &&
+             (!('publishedBy' in data) || data.publishedBy == null || (data.publishedBy is string && data.publishedBy.size() <= 120)) &&
+             (!('classesContinueDuringExams' in data) || data.classesContinueDuringExams is bool) &&
+             isValidExamData(data.examData);
+    }
+
+    // --- Admin users collection ---
+    // Signed-in admin auth users can only read their own document to verify access on login.
+    // Only an active owner can list, add, disable, update, or remove subadmins.
+    // Nobody (not even the owner) can create another owner or legacy 'admin' document.
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && (request.auth.uid == adminUid || isOwner());
+      allow list: if isOwner();
+      allow create: if isOwner() &&
+                    isValidId(adminUid) &&
+                    request.auth.uid != adminUid &&
+                    isValidAdminDoc(request.resource.data) &&
+                    request.resource.data.role == 'subadmin';
+      allow update: if isOwner() &&
+                    isValidId(adminUid) &&
+                    isValidAdminDoc(request.resource.data) &&
+                    request.resource.data.username == resource.data.username &&
+                    (
+                      (request.auth.uid == adminUid &&
+                        request.resource.data.role == 'owner' &&
+                        request.resource.data.active == true) ||
+                      (request.auth.uid != adminUid &&
+                        request.resource.data.role == 'subadmin')
+                    );
+      allow delete: if isOwner() && request.auth.uid != adminUid;
+    }
+
+    // --- Holidays collection ---
+    // Public read so students and teachers always receive updates (including offline cache sync).
+    // Owner and active subadmins can create, edit, and delete holidays.
+    match /holidays/{holidayId} {
+      allow read: if true;
+      allow create, update: if isActiveAdmin() && isValidId(holidayId) && isValidHolidayDoc(request.resource.data);
+      allow delete: if isActiveAdmin() && isValidId(holidayId);
+    }
+
+    // --- Campus Notice banner (shown on Ordin Home and Android Home Screen Widget) ---
+    // Public read of the single 'current' notice doc; owner and active subadmins can update or clear.
+    match /campusNotices/{noticeId} {
+      allow read: if noticeId == 'current';
+      allow create, update: if isActiveAdmin() && noticeId == 'current' && isValidCampusNoticeDoc(request.resource.data);
+      allow delete: if isActiveAdmin() && noticeId == 'current';
+    }
+
+    // --- Separate per-faculty timetable collections ---
+    // Students can only read live timetables; owner and active subadmins can publish, update, restore, or delete.
+    match /timetableFaculties/{facultyId} {
+      allow read: if isValidFacultyId(facultyId);
+      allow create, update: if isActiveAdmin() && isValidFacultyId(facultyId) && isValidTimetableVersion(request.resource.data);
+      allow delete: if isActiveAdmin() && isValidFacultyId(facultyId);
+
+      match /versions/{versionId} {
+        allow get: if isActiveAdmin() && isValidFacultyId(facultyId) && isValidId(versionId);
+        allow list: if isActiveAdmin() && isValidFacultyId(facultyId);
+        allow create, update: if isActiveAdmin() && isValidFacultyId(facultyId) && isValidId(versionId) && isValidTimetableVersion(request.resource.data);
+        allow delete: if isActiveAdmin() && isValidFacultyId(facultyId) && isValidId(versionId);
+      }
+    }
+
+    // --- Separate per-faculty exam date sheet collections ---
+    match /examFaculties/{facultyId} {
+      allow read: if isValidFacultyId(facultyId);
+      allow create, update: if isActiveAdmin() && isValidFacultyId(facultyId) && isValidExamDateSheetVersion(request.resource.data);
+      allow delete: if isActiveAdmin() && isValidFacultyId(facultyId);
+
+      match /versions/{versionId} {
+        allow get: if isActiveAdmin() && isValidFacultyId(facultyId) && isValidId(versionId);
+        allow list: if isActiveAdmin() && isValidFacultyId(facultyId);
+        allow create, update: if isActiveAdmin() && isValidFacultyId(facultyId) && isValidId(versionId) && isValidExamDateSheetVersion(request.resource.data);
+        allow delete: if isActiveAdmin() && isValidFacultyId(facultyId) && isValidId(versionId);
+      }
+    }
+
+    // --- Legacy CS & IT collections (kept for backward compatibility & safe cleanup when deleted) ---
+    match /timetableVersions/latest {
+      allow read: if true;
+      allow create, update: if isActiveAdmin() && isValidTimetableVersion(request.resource.data);
+      allow delete: if isActiveAdmin();
+    }
+
+    match /timetableVersions/{versionId} {
+      allow get: if isActiveAdmin() && isValidId(versionId);
+      allow list: if isActiveAdmin();
+      allow create, update: if isActiveAdmin() && isValidId(versionId) && isValidTimetableVersion(request.resource.data);
+      allow delete: if isActiveAdmin() && isValidId(versionId);
+    }
+
+    match /examDateSheets/latest {
+      allow read: if true;
+      allow create, update: if isActiveAdmin() && isValidExamDateSheetVersion(request.resource.data);
+      allow delete: if isActiveAdmin();
+    }
+
+    match /examDateSheets/{versionId} {
+      allow get: if isActiveAdmin() && isValidId(versionId);
+      allow list: if isActiveAdmin();
+      allow create, update: if isActiveAdmin() && isValidId(versionId) && isValidExamDateSheetVersion(request.resource.data);
+      allow delete: if isActiveAdmin() && isValidId(versionId);
+    }
+
+    // Ingest logs remain inaccessible from clients.
+    match /ingestLogs/{logId} {
+      allow read, write: if false;
+    }
+
+    // Existing user profile sync collection (owner-only read and write)
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "schema": "ordin.timetable.v1",
+  "university": "Thal University Bhakkar",
+  "faculty": "Faculty of Computing",
+  "department": "Department of Computer Science & IT",
+  "term": "Fall 2026",
+  "effectiveFrom": "2026-09-07",
+  "part": 1,
+  "totalParts": 2,
+  "classes": [
+    {
+      "program": "BSCS",
+      "semester": 1,
+      "section": "R",
+      "session": "2026-2030",
+      "entries": [
+        {
+          "day": "Monday",
+          "start": "08:00",
+          "end": "10:00",
+          "code": "COMP-5101",
+          "title": "Programming Fundamentals",
+          "teacher": "Mr. Jahanzaib Ali Khan",
+          "room": "R110",
+          "type": "lecture",
+          "frequency": "weekly",
+          "note": null,
+          "source": "cs_fall_2026.pdf, page 1, cell C3"
+        },
+        {
+          "day": "Wednesday",
+          "start": "14:00",
+          "end": "16:00",
+          "code": "COMP-5101L",
+          "title": "Programming Fundamentals Practical",
+          "teacher": "Mr. Jahanzaib Ali Khan",
+          "room": "CL-1",
+          "type": "practical",
+          "frequency": "alternate",
+          "note": "Alternate week (odd weeks only)",
+          "source": "cs_fall_2026.pdf, page 1, cell E3"
+        }
+      ]
+    }
+  ],
+  "issues": [],
+  "summary": { "classes": 1, "entries": 2 }
+}

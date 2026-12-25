@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="soft_white">#FFEDEDED</color>
+    <color name="screen_bg_light">#FFF2F1ED</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="primary_light">#FF0A0A0A</color>
+    <color name="splash_bg">#FF000000</color>
+    <color name="notification_accent">#FFBEB7A4</color>
+</resources>

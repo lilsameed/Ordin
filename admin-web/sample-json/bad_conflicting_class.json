@@ -1,0 +1,35 @@
+{
+  "schema": "ordin.timetable.v1",
+  "university": "Thal University Bhakkar",
+  "faculty": "Faculty of Computing",
+  "department": "Department of Computer Science & IT",
+  "term": "Fall 2026",
+  "effectiveFrom": "2026-09-07",
+  "part": 2,
+  "totalParts": 2,
+  "classes": [
+    {
+      "program": "BSCS",
+      "semester": 1,
+      "section": "R",
+      "session": "2026-2030",
+      "entries": [
+        {
+          "day": "Monday",
+          "start": "10:00",
+          "end": "11:00",
+          "code": "COMP-9999",
+          "title": "Conflicting Entry",
+          "teacher": "Dr. Conflict",
+          "room": "R999",
+          "type": "lecture",
+          "frequency": "weekly",
+          "note": null,
+          "source": "conflict.json"
+        }
+      ]
+    }
+  ],
+  "issues": [],
+  "summary": { "classes": 1, "entries": 1 }
+}
