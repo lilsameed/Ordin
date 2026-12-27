@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -29,11 +31,42 @@ jobs:
         with:
           node-version: 20
 
-      - name: Set version metadata
+      - name: Validate required release secrets
+        env:
+          KEY: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          GS: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          MISSING=0
+          if [ -z "$KEY" ]; then echo "::error::Missing secret KEYSTORE_BASE64"; MISSING=1; fi
+          if [ -z "$STORE_PASSWORD" ]; then echo "::error::Missing secret STORE_PASSWORD"; MISSING=1; fi
+          if [ -z "$GS" ]; then echo "::error::Missing secret GOOGLE_SERVICES_JSON"; MISSING=1; fi
+          if [ -z "$SA" ]; then echo "::error::Missing secret FIREBASE_SERVICE_ACCOUNT_JSON"; MISSING=1; fi
+          if [ "$MISSING" -ne 0 ]; then exit 1; fi
+
+      - name: Compute strictly increasing version code
         env:
           INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          FIRESTORE_DATABASE_ID: ai-studio-android-classflo-ac36b2d1-5cc5-4c7f-bd18-031dbd05e4ab
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
         run: |
-          echo "VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
+          RUN_CODE=$((GITHUB_RUN_NUMBER + 100))
+          MAX_TAG_CODE=$(git tag -l 'v[0-9]*' | sed 's/^v//' | sort -n | tail -n 1)
+          MAX_TAG_CODE=${MAX_TAG_CODE:-0}
+          FS_CODE=$(node scripts/publish-release.mjs --print-firestore-version)
+          FS_CODE=${FS_CODE:-0}
+
+          NEXT_CODE=$RUN_CODE
+          if [ "$MAX_TAG_CODE" -ge "$NEXT_CODE" ]; then
+            NEXT_CODE=$((MAX_TAG_CODE + 1))
+          fi
+          if [ "$FS_CODE" -ge "$NEXT_CODE" ]; then
+            NEXT_CODE=$((FS_CODE + 1))
+          fi
+
+          echo "Calculated VERSION_CODE=$NEXT_CODE (run=$RUN_CODE, maxTag=$MAX_TAG_CODE, firestore=$FS_CODE)"
+          echo "VERSION_CODE=$NEXT_CODE" >> "$GITHUB_ENV"
           echo "VERSION_NAME=${INPUT_VERSION_NAME}" >> "$GITHUB_ENV"
 
       - name: Restore private files
@@ -44,13 +77,18 @@ jobs:
           echo "$KEY" | base64 -d > my-upload-key.jks
           printf '%s' "$GS" > app/google-services.json
 
-      - name: Build
+      - name: Build signed release APK
         env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.STORE_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleRelease
+
+      - name: Verify APK signing certificate
+        run: |
+          CERT_INFO=$(keytool -printcert -jarfile app/build/outputs/apk/release/app-release.apk)
+          echo "$CERT_INFO" | grep -E "Owner:|SHA256:" || { echo "::error::APK is not signed with a valid release certificate"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -71,5 +109,6 @@ jobs:
           APK_PATH: app/build/outputs/apk/release/app-release.apk
           APK_URL: https://github.com/${{ github.repository }}/releases/download/v${{ env.VERSION_CODE }}/app-release.apk
           RELEASE_NOTES: ${{ inputs.notes }}
+          FIRESTORE_DATABASE_ID: ai-studio-android-classflo-ac36b2d1-5cc5-4c7f-bd18-031dbd05e4ab
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
         run: node scripts/publish-release.mjs
