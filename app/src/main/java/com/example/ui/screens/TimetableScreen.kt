@@ -927,15 +927,17 @@ private fun StudentHomeContent(
         }
 
         val showHomeUpdateCard = when (val updateState = appUpdateUiState) {
-            is com.example.storage.AppUpdateUiState.Downloading -> true
-            is com.example.storage.AppUpdateUiState.Ready -> !updateState.showDialog
-            is com.example.storage.AppUpdateUiState.Failed -> updateState.info != null
+            is com.example.storage.AppUpdateUiState.Downloading -> !updateState.showDialog
+            is com.example.storage.AppUpdateUiState.Available -> !updateState.showDialog
+            is com.example.storage.AppUpdateUiState.Failed -> updateState.info != null && !updateState.showDialog
             else -> false
         }
         if (showHomeUpdateCard) {
             AppUpdateHomeCard(
                 state = appUpdateUiState,
+                onOpenDialog = { viewModel.openUpdateDialog() },
                 onUpdateClick = { viewModel.onUpdateNowClicked() },
+                onCancelDownloadClick = { viewModel.cancelAppUpdateDownload() },
                 onRetryClick = { viewModel.retryAppUpdate() }
             )
             Spacer(modifier = Modifier.height(10.dp))

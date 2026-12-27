@@ -302,17 +302,20 @@
     },
     "AppConfigAndroid": {
       "title": "AppConfigAndroid",
-      "description": "In-app Android update configuration with latestVersionCode, HTTPS apkUrl, and optional release notes.",
+      "description": "In-app Android release record with version code, version name, HTTPS APK URL, byte size, SHA-256 checksum, and release notes.",
       "type": "object",
       "properties": {
         "latestVersionCode": { "type": "number" },
+        "latestVersionName": { "type": "string" },
         "apkUrl": { "type": "string" },
+        "fileSizeBytes": { "type": "number" },
+        "sha256": { "type": "string" },
         "notes": { "type": "string" },
         "updatedAtMillis": { "type": "integer" },
         "updatedByUid": { "type": "string" },
         "updatedByName": { "type": "string" }
       },
-      "required": ["latestVersionCode", "apkUrl"]
+      "required": ["latestVersionCode", "latestVersionName", "apkUrl", "fileSizeBytes", "sha256"]
     }
   },
   "firestore": {

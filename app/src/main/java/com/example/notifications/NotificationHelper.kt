@@ -18,22 +18,58 @@ object NotificationHelper {
     const val CHANNEL_ID = "lecture_reminders"
     const val CHANNEL_NAME = "Lecture Reminders"
 
+    const val UPDATE_CHANNEL_ID = "app_updates"
+    const val UPDATE_CHANNEL_NAME = "App Updates"
+
+    const val UPDATE_PROGRESS_CHANNEL_ID = "app_update_download_progress"
+    const val UPDATE_PROGRESS_CHANNEL_NAME = "Update Downloads"
+
     const val EXTRA_OPEN_TARGET = "ordin_open_target"
     const val TARGET_TIMETABLE_UPDATED = "timetable_updated"
     const val TARGET_EXAM_UPDATED = "exam_updated"
+    const val TARGET_APP_UPDATE = "app_update"
 
     const val NOTIFICATION_ID_TIMETABLE_UPDATED = 888888
     const val NOTIFICATION_ID_EXAM_UPDATED = 888889
+    const val NOTIFICATION_ID_APP_UPDATE = 888890
+    const val NOTIFICATION_ID_APP_UPDATE_PROGRESS = 888891
 
     fun createNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val importance = NotificationManager.IMPORTANCE_HIGH
-            val channel = NotificationChannel(CHANNEL_ID, CHANNEL_NAME, importance).apply {
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+            val lectureChannel = NotificationChannel(
+                CHANNEL_ID,
+                CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
                 description = "Reminders for upcoming lectures and timetable updates"
                 enableVibration(true)
             }
-            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            notificationManager.createNotificationChannel(channel)
+            notificationManager.createNotificationChannel(lectureChannel)
+
+            val updateChannel = NotificationChannel(
+                UPDATE_CHANNEL_ID,
+                UPDATE_CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Notifications when a new version of Ordin is available"
+                enableVibration(true)
+            }
+            notificationManager.createNotificationChannel(updateChannel)
+
+            val progressChannel = NotificationChannel(
+                UPDATE_PROGRESS_CHANNEL_ID,
+                UPDATE_PROGRESS_CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Live progress bar while downloading an Ordin app update"
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
+            notificationManager.createNotificationChannel(progressChannel)
         }
     }
 
@@ -219,6 +255,214 @@ object NotificationHelper {
                 testFireAtMillis,
                 pendingIntent
             )
+        }
+    }
+
+    fun showUpdateAvailableNotification(
+        context: Context,
+        versionName: String,
+        fileSizeBytes: Long
+    ) {
+        createNotificationChannel(context)
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_TARGET, TARGET_APP_UPDATE)
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            context,
+            NOTIFICATION_ID_APP_UPDATE,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val sizeLabel = com.example.storage.AppUpdateRepository.formatMegabytes(fileSizeBytes)
+        val body = "Ordin v$versionName ($sizeLabel) is available. Tap to view details and update."
+
+        val notification = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_logo)
+            .setColor(ContextCompat.getColor(context, R.color.notification_accent))
+            .setContentTitle("New update available")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(contentPendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_APP_UPDATE, notification)
+        } catch (_: SecurityException) {
+            // Notification permission denied; in-app dialog still works
+        }
+    }
+
+    fun showUpdateReadyNotification(
+        context: Context,
+        versionName: String
+    ) {
+        createNotificationChannel(context)
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_TARGET, TARGET_APP_UPDATE)
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            context,
+            NOTIFICATION_ID_APP_UPDATE,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val body = "Ordin v$versionName has finished downloading. Tap to install."
+        val notification = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_logo)
+            .setColor(ContextCompat.getColor(context, R.color.notification_accent))
+            .setContentTitle("Update ready to install")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(contentPendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_APP_UPDATE, notification)
+        } catch (_: SecurityException) {
+            // Notification permission denied; in-app flow still works
+        }
+    }
+
+    fun buildDownloadProgressNotification(
+        context: Context,
+        versionName: String,
+        versionCode: Int,
+        progressPercent: Int,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        verifying: Boolean
+    ): android.app.Notification {
+        createNotificationChannel(context)
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_TARGET, TARGET_APP_UPDATE)
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            context,
+            NOTIFICATION_ID_APP_UPDATE_PROGRESS,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val cancelIntent = Intent(context, UpdateCancelReceiver::class.java).apply {
+            action = UpdateCancelReceiver.ACTION_CANCEL_UPDATE_DOWNLOAD
+            putExtra(UpdateCancelReceiver.EXTRA_VERSION_CODE, versionCode)
+        }
+        val cancelPendingIntent = PendingIntent.getBroadcast(
+            context,
+            NOTIFICATION_ID_APP_UPDATE_PROGRESS + 1,
+            cancelIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val clampedPct = progressPercent.coerceIn(0, 100)
+        val title = if (verifying) {
+            "Verifying Ordin v$versionName…"
+        } else {
+            "Downloading Ordin v$versionName"
+        }
+        val downMb = com.example.storage.AppUpdateRepository.formatMegabytes(downloadedBytes)
+        val totalMb = com.example.storage.AppUpdateRepository.formatMegabytes(totalBytes)
+        val detail = if (verifying) {
+            "Checking download integrity"
+        } else if (totalBytes > 0L) {
+            "$downMb / $totalMb"
+        } else {
+            "Starting download…"
+        }
+
+        val smallIcon = if (verifying) {
+            R.drawable.ic_stat_logo
+        } else {
+            android.R.drawable.stat_sys_download
+        }
+
+        val builder = NotificationCompat.Builder(context, UPDATE_PROGRESS_CHANNEL_ID)
+            .setSmallIcon(smallIcon)
+            .setColor(ContextCompat.getColor(context, R.color.notification_accent))
+            .setContentTitle(title)
+            .setContentText(detail)
+            .setSubText(if (verifying) "Verifying" else "$clampedPct%")
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(contentPendingIntent)
+
+        if (verifying) {
+            builder.setProgress(0, 0, true)
+        } else {
+            builder.setProgress(100, clampedPct, totalBytes <= 0L)
+            builder.addAction(
+                0,
+                context.getString(R.string.update_dialog_cancel),
+                cancelPendingIntent
+            )
+        }
+
+        return builder.build()
+    }
+
+    fun showDownloadProgressNotification(
+        context: Context,
+        versionName: String,
+        versionCode: Int,
+        progressPercent: Int,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        verifying: Boolean
+    ) {
+        try {
+            val notification = buildDownloadProgressNotification(
+                context = context,
+                versionName = versionName,
+                versionCode = versionCode,
+                progressPercent = progressPercent,
+                downloadedBytes = downloadedBytes,
+                totalBytes = totalBytes,
+                verifying = verifying
+            )
+            NotificationManagerCompat.from(context).notify(
+                NOTIFICATION_ID_APP_UPDATE_PROGRESS,
+                notification
+            )
+        } catch (_: SecurityException) {
+            // Notification permission denied; in-app progress still works
+        } catch (_: Exception) {
+            // Ignore notification errors
+        }
+    }
+
+    fun cancelDownloadProgressNotification(context: Context) {
+        try {
+            NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_APP_UPDATE_PROGRESS)
+        } catch (_: Exception) {
+            // Ignore
+        }
+    }
+
+    fun cancelUpdateNotifications(context: Context) {
+        try {
+            val nm = NotificationManagerCompat.from(context)
+            nm.cancel(NOTIFICATION_ID_APP_UPDATE)
+            nm.cancel(NOTIFICATION_ID_APP_UPDATE_PROGRESS)
+        } catch (_: Exception) {
+            // Ignore
         }
     }
 }

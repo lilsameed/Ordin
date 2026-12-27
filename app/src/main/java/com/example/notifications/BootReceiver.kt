@@ -3,6 +3,8 @@ package com.example.notifications
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.example.BuildConfig
+import com.example.storage.AppUpdateRepository
 import com.example.widget.OrdinWidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +24,14 @@ class BootReceiver : BroadcastReceiver() {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     NotificationHelper.createNotificationChannel(appContext)
+                    if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                        val updateRepo = AppUpdateRepository()
+                        val remaining = updateRepo.loadSavedRelease(appContext, BuildConfig.VERSION_CODE)
+                        if (remaining == null) {
+                            NotificationHelper.cancelUpdateNotifications(appContext)
+                        }
+                    }
+                    AppUpdateCheckWorker.schedulePeriodicCheck(appContext)
                     OrdinWidgetUpdater.updateAllSync(appContext)
                 } catch (_: Exception) {
                     // Keep boot receiver resilient even before first unlock

@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -493,6 +494,7 @@ fun AboutScreen(
     val updateUiState by viewModel.appUpdateUiState.collectAsState()
     val updateCheckStatus by viewModel.appUpdateCheckStatus.collectAsState()
     val isCheckingUpdate = updateUiState is com.example.storage.AppUpdateUiState.Checking
+    val availableState = updateUiState as? com.example.storage.AppUpdateUiState.Available
     val downloadingState = updateUiState as? com.example.storage.AppUpdateUiState.Downloading
     val failedState = updateUiState as? com.example.storage.AppUpdateUiState.Failed
 
@@ -628,10 +630,10 @@ fun AboutScreen(
             val isBusy = isCheckingUpdate || downloadingState != null
             OutlinedButton(
                 onClick = {
-                    if (failedState != null) {
-                        viewModel.retryAppUpdate()
-                    } else {
-                        viewModel.checkForAppUpdate(manual = true)
+                    when {
+                        failedState != null -> viewModel.retryAppUpdate()
+                        availableState != null -> viewModel.openUpdateDialog()
+                        else -> viewModel.checkForAppUpdate(manual = true)
                     }
                 },
                 enabled = !isBusy,
@@ -664,10 +666,20 @@ fun AboutScreen(
                 val buttonLabel = when {
                     isCheckingUpdate -> "Checking for updates..."
                     downloadingState != null -> {
-                        val pct = downloadingState.progressPercent
-                        if (pct != null) "Downloading update ($pct%)..." else "Downloading update..."
+                        if (downloadingState.verifying) {
+                            "Verifying update..."
+                        } else {
+                            "Downloading update (${downloadingState.progressPercent}%)..."
+                        }
                     }
-                    failedState != null -> "Retry update check"
+                    availableState != null -> {
+                        if (!availableState.verifiedApkPath.isNullOrBlank()) {
+                            "Install Ordin v${availableState.info.latestVersionName}"
+                        } else {
+                            "Update available (v${availableState.info.latestVersionName})"
+                        }
+                    }
+                    failedState != null -> "Retry update"
                     else -> "Check for updates"
                 }
                 Text(
@@ -677,28 +689,65 @@ fun AboutScreen(
             }
 
             if (downloadingState != null) {
-                val pct = downloadingState.progressPercent?.let { (it / 100f).coerceIn(0f, 1f) }
-                if (pct != null) {
-                    LinearProgressIndicator(
-                        progress = { pct },
-                        color = colors.primary,
-                        trackColor = colors.line,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .testTag("about_update_progress_bar")
-                    )
-                } else {
-                    LinearProgressIndicator(
-                        color = colors.primary,
-                        trackColor = colors.line,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .testTag("about_update_progress_bar")
-                    )
+                val pct = (downloadingState.progressPercent / 100f).coerceIn(0f, 1f)
+                val downMb = com.example.storage.AppUpdateRepository.formatMegabytes(downloadingState.downloadedBytes)
+                val totalMb = com.example.storage.AppUpdateRepository.formatMegabytes(downloadingState.totalBytes)
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (downloadingState.verifying) {
+                        LinearProgressIndicator(
+                            color = colors.primary,
+                            trackColor = colors.line,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .testTag("about_update_progress_bar")
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { pct },
+                            color = colors.primary,
+                            trackColor = colors.line,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .testTag("about_update_progress_bar")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (downloadingState.verifying) {
+                                "Verifying checksum..."
+                            } else {
+                                "${downloadingState.progressPercent}% · $downMb / $totalMb"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.muted
+                        )
+                        if (!downloadingState.verifying) {
+                            TextButton(
+                                onClick = { viewModel.cancelAppUpdateDownload() },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("about_cancel_update_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.update_dialog_cancel),
+                                    color = colors.primary
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

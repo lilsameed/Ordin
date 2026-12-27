@@ -231,7 +231,9 @@ fun TeacherTimetableScreen(
                         holidays = holidays,
                         campusNotice = campusNotice,
                         appUpdateUiState = appUpdateUiState,
+                        onOpenUpdateDialog = { viewModel.openUpdateDialog() },
                         onUpdateAppClick = { viewModel.onUpdateNowClicked() },
+                        onCancelAppUpdateClick = { viewModel.cancelAppUpdateDownload() },
                         onRetryAppUpdateClick = { viewModel.retryAppUpdate() },
                         allClasses = timetableData?.classes.orEmpty(),
                         openExamDateSheetRequestCount = openExamDateSheetRequestCount,
@@ -297,7 +299,9 @@ private fun TeacherTodayContent(
     holidays: List<HolidayItem> = emptyList(),
     campusNotice: com.example.model.CampusNotice? = null,
     appUpdateUiState: com.example.storage.AppUpdateUiState = com.example.storage.AppUpdateUiState.Idle,
+    onOpenUpdateDialog: () -> Unit = {},
     onUpdateAppClick: () -> Unit = {},
+    onCancelAppUpdateClick: () -> Unit = {},
     onRetryAppUpdateClick: () -> Unit = {},
     allClasses: List<ClassInfo> = emptyList(),
     openExamDateSheetRequestCount: Int = 0,
@@ -582,15 +586,17 @@ private fun TeacherTodayContent(
         }
 
         val showHomeUpdateCard = when (appUpdateUiState) {
-            is com.example.storage.AppUpdateUiState.Downloading -> true
-            is com.example.storage.AppUpdateUiState.Ready -> !appUpdateUiState.showDialog
-            is com.example.storage.AppUpdateUiState.Failed -> appUpdateUiState.info != null
+            is com.example.storage.AppUpdateUiState.Downloading -> !appUpdateUiState.showDialog
+            is com.example.storage.AppUpdateUiState.Available -> !appUpdateUiState.showDialog
+            is com.example.storage.AppUpdateUiState.Failed -> appUpdateUiState.info != null && !appUpdateUiState.showDialog
             else -> false
         }
         if (showHomeUpdateCard) {
             AppUpdateHomeCard(
                 state = appUpdateUiState,
+                onOpenDialog = onOpenUpdateDialog,
                 onUpdateClick = onUpdateAppClick,
+                onCancelDownloadClick = onCancelAppUpdateClick,
                 onRetryClick = onRetryAppUpdateClick
             )
             Spacer(modifier = Modifier.height(10.dp))

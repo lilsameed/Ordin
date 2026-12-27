@@ -6,12 +6,19 @@
     <string name="widget_refresh_cd">Refresh widget</string>
     <string name="widget_refresh">Refresh schedule</string>
     <string name="update_dialog_title">Update available</string>
-    <string name="update_dialog_default_notes">A newer version of Ordin is downloaded and ready to install.</string>
-    <string name="update_dialog_confirm">Update now</string>
+    <string name="update_dialog_default_notes">A newer version of Ordin is available with improvements and fixes.</string>
+    <string name="update_dialog_confirm">Update Now</string>
+    <string name="update_dialog_install">Install</string>
     <string name="update_dialog_later">Later</string>
+    <string name="update_dialog_cancel">Cancel</string>
     <string name="update_card_title">Update available</string>
-    <string name="update_card_action">Update</string>
+    <string name="update_card_ready_title">Update ready to install</string>
+    <string name="update_card_action">Update Now</string>
     <string name="update_downloading_title">Downloading update</string>
-    <string name="update_download_failed_title">Update download failed</string>
+    <string name="update_verifying_title">Verifying update…</string>
+    <string name="update_download_failed_title">Update failed</string>
     <string name="update_retry">Retry</string>
+    <string name="update_permission_title">Allow app installs</string>
+    <string name="update_permission_body">To install this update, turn on \"Allow from this source\" for Ordin in Android settings. Installation will resume automatically when you return.</string>
+    <string name="update_permission_open_settings">Open Settings</string>
 </resources>

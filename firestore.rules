@@ -222,10 +222,19 @@ service cloud.firestore {
 
     function isValidAppConfigAndroidDoc(data) {
       return data is map &&
-             data.keys().hasAll(['latestVersionCode', 'apkUrl']) &&
+             data.keys().hasAll([
+               'latestVersionCode',
+               'latestVersionName',
+               'apkUrl',
+               'fileSizeBytes',
+               'sha256'
+             ]) &&
              data.keys().hasOnly([
                'latestVersionCode',
+               'latestVersionName',
                'apkUrl',
+               'fileSizeBytes',
+               'sha256',
                'notes',
                'updatedAtMillis',
                'updatedByUid',
@@ -233,10 +242,18 @@ service cloud.firestore {
              ]) &&
              data.latestVersionCode is number &&
              data.latestVersionCode >= 1 &&
+             data.latestVersionName is string &&
+             data.latestVersionName.size() >= 1 &&
+             data.latestVersionName.size() <= 40 &&
              data.apkUrl is string &&
              data.apkUrl.size() >= 12 &&
              data.apkUrl.size() <= 1000 &&
              data.apkUrl.matches('^https://[^\\s]+$') &&
+             data.fileSizeBytes is number &&
+             data.fileSizeBytes >= 1024 &&
+             data.fileSizeBytes <= 262144000 &&
+             data.sha256 is string &&
+             data.sha256.matches('^[a-fA-F0-9]{64}$') &&
              (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 2000)) &&
              (!('updatedAtMillis' in data) || data.updatedAtMillis == null || (data.updatedAtMillis is int && data.updatedAtMillis > 0)) &&
              isOptionalShortString(data, 'updatedByUid', 128) &&

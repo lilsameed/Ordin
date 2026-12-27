@@ -715,7 +715,7 @@ test("10. Audit logs are append-only for active admins; nobody can update or del
   await assertFails(ownerDb.collection("auditLogs").doc("log_1").delete());
 });
 
-test("11. app_config/android allows public read and active admin validated writes, blocking students/guests/invalid URLs", async () => {
+test("11. app_config/android allows public read and active admin validated writes, blocking students/guests/invalid URLs/checksums", async () => {
   await seedAdmins();
   const ownerDb = adminAuthContext(OWNER_UID, OWNER_USERNAME);
   const subDb = adminAuthContext(SUBADMIN_UID, SUBADMIN_USERNAME);
@@ -723,9 +723,13 @@ test("11. app_config/android allows public read and active admin validated write
   const studentDb = googleAuthContext(STUDENT_UID, "student@gmail.com");
   const guestDb = testEnv.unauthenticatedContext().firestore();
 
+  const validSha256 = "a".repeat(64);
   const validUpdateConfig = {
-    latestVersionCode: 2,
-    apkUrl: "https://example.com/releases/ordin-v2.apk",
+    latestVersionCode: 105,
+    latestVersionName: "1.2.0",
+    apkUrl: "https://github.com/lilsameed/Ordin/releases/download/v105/app-release.apk",
+    fileSizeBytes: 24500000,
+    sha256: validSha256,
     notes: "Bug fixes and faster schedule sync."
   };
 
@@ -734,17 +738,22 @@ test("11. app_config/android allows public read and active admin validated write
   await assertFails(studentDb.collection("app_config").doc("android").set(validUpdateConfig));
   await assertFails(disabledDb.collection("app_config").doc("android").set(validUpdateConfig));
 
-  // Invalid payloads (non-https URL, non-positive version code, wrong doc id) are rejected even for admins
+  // Invalid payloads (non-https URL, invalid sha256, zero size, non-positive version code, wrong doc id) are rejected
   await assertFails(ownerDb.collection("app_config").doc("android").set({ ...validUpdateConfig, apkUrl: "http://insecure.example.com/app.apk" }));
   await assertFails(ownerDb.collection("app_config").doc("android").set({ ...validUpdateConfig, apkUrl: "javascript:alert(1)" }));
+  await assertFails(ownerDb.collection("app_config").doc("android").set({ ...validUpdateConfig, sha256: "not-a-valid-sha256" }));
+  await assertFails(ownerDb.collection("app_config").doc("android").set({ ...validUpdateConfig, fileSizeBytes: 0 }));
   await assertFails(ownerDb.collection("app_config").doc("android").set({ ...validUpdateConfig, latestVersionCode: 0 }));
   await assertFails(ownerDb.collection("app_config").doc("other").set(validUpdateConfig));
 
   // Active owner and subadmin can create/update app_config/android
   await assertSucceeds(ownerDb.collection("app_config").doc("android").set(validUpdateConfig));
   await assertSucceeds(subDb.collection("app_config").doc("android").set({
-    latestVersionCode: 3,
-    apkUrl: "https://example.com/releases/ordin-v3.apk",
+    latestVersionCode: 106,
+    latestVersionName: "1.2.1",
+    apkUrl: "https://github.com/lilsameed/Ordin/releases/download/v106/app-release.apk",
+    fileSizeBytes: 25100000,
+    sha256: "0123456789abcdef".repeat(4),
     notes: "New widget layout."
   }));
 

@@ -2,118 +2,188 @@ package com.example
 
 import com.example.storage.AppUpdateRepository
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
+import java.security.MessageDigest
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AppUpdateRepositoryTest {
 
+    private val sampleSha256 = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+
     @Test
-    fun parseVersionCodeFromTag_extractsNumericCodeAfterV() {
-        assertEquals(105, AppUpdateRepository.parseVersionCodeFromTag("v105"))
-        assertEquals(200, AppUpdateRepository.parseVersionCodeFromTag("V200"))
-        assertEquals(3, AppUpdateRepository.parseVersionCodeFromTag("  v3  "))
-        assertNull(AppUpdateRepository.parseVersionCodeFromTag("v0"))
-        assertNull(AppUpdateRepository.parseVersionCodeFromTag("v1.0.5"))
-        assertNull(AppUpdateRepository.parseVersionCodeFromTag("105"))
-        assertNull(AppUpdateRepository.parseVersionCodeFromTag(""))
-        assertNull(AppUpdateRepository.parseVersionCodeFromTag(null))
+    fun parseReleaseFields_acceptsValidFirestoreReleaseRecord() {
+        val info = AppUpdateRepository.parseReleaseFields(
+            versionCodeRaw = 108L,
+            versionNameRaw = "1.8.0",
+            apkUrlRaw = "https://github.com/lilsameed/Ordin/releases/download/v108/app-release.apk",
+            fileSizeRaw = 18_450_000L,
+            sha256Raw = sampleSha256.uppercase(),
+            notesRaw = "Faster timetable sync and smoother update flow."
+        )
+
+        assertNotNull(info)
+        assertEquals(108, info!!.latestVersionCode)
+        assertEquals("1.8.0", info.latestVersionName)
+        assertEquals(18_450_000L, info.fileSizeBytes)
+        assertEquals(sampleSha256, info.sha256)
+        assertEquals("Faster timetable sync and smoother update flow.", info.notes)
     }
 
     @Test
-    fun parseGithubReleaseJson_picksApkAssetAndReleaseNotes() {
-        val sampleJson = """
-            {
-              "tag_name": "v105",
-              "draft": false,
-              "prerelease": false,
-              "body": "Fixed timetable sync and improved widget speed.",
-              "assets": [
-                {
-                  "name": "checksums.txt",
-                  "content_type": "text/plain",
-                  "browser_download_url": "https://github.com/lilsameed/Ordin/releases/download/v105/checksums.txt"
-                },
-                {
-                  "name": "Ordin-v105.apk",
-                  "content_type": "application/vnd.android.package-archive",
-                  "browser_download_url": "https://github.com/lilsameed/Ordin/releases/download/v105/Ordin-v105.apk"
-                }
-              ]
-            }
-        """.trimIndent()
-
-        val parsed = AppUpdateRepository.parseGithubReleaseJson(sampleJson)
-        assertNotNull(parsed)
-        assertEquals(105, parsed!!.latestVersionCode)
-        assertEquals("v105", parsed.tagName)
-        assertEquals(
-            "https://github.com/lilsameed/Ordin/releases/download/v105/Ordin-v105.apk",
-            parsed.apkUrl
+    fun parseReleaseFields_rejectsInvalidUrlChecksumOrSize() {
+        // HTTP instead of HTTPS
+        assertNull(
+            AppUpdateRepository.parseReleaseFields(
+                versionCodeRaw = 108,
+                versionNameRaw = "1.8.0",
+                apkUrlRaw = "http://github.com/lilsameed/Ordin/releases/download/v108/app-release.apk",
+                fileSizeRaw = 18_000_000L,
+                sha256Raw = sampleSha256,
+                notesRaw = "notes"
+            )
         )
-        assertEquals("Fixed timetable sync and improved widget speed.", parsed.notes)
+
+        // Bad SHA-256 length
+        assertNull(
+            AppUpdateRepository.parseReleaseFields(
+                versionCodeRaw = 108,
+                versionNameRaw = "1.8.0",
+                apkUrlRaw = "https://github.com/lilsameed/Ordin/releases/download/v108/app-release.apk",
+                fileSizeRaw = 18_000_000L,
+                sha256Raw = "not-a-valid-sha256",
+                notesRaw = "notes"
+            )
+        )
+
+        // Zero size
+        assertNull(
+            AppUpdateRepository.parseReleaseFields(
+                versionCodeRaw = 108,
+                versionNameRaw = "1.8.0",
+                apkUrlRaw = "https://github.com/lilsameed/Ordin/releases/download/v108/app-release.apk",
+                fileSizeRaw = 0L,
+                sha256Raw = sampleSha256,
+                notesRaw = "notes"
+            )
+        )
     }
 
     @Test
-    fun parseGithubReleaseJson_ignoresDraftsAndNonGithubUrls() {
-        val draftJson = """
-            {
-              "tag_name": "v106",
-              "draft": true,
-              "body": "Draft release",
-              "assets": [
-                {
-                  "name": "Ordin.apk",
-                  "browser_download_url": "https://github.com/lilsameed/Ordin/releases/download/v106/Ordin.apk"
-                }
-              ]
-            }
-        """.trimIndent()
-        assertNull(AppUpdateRepository.parseGithubReleaseJson(draftJson))
+    fun shouldShowUpdateDialogForDay_respectsLaterSameDayAndShowsNextDayOrNewerVersion() {
+        // First time: always show
+        assertTrue(
+            AppUpdateRepository.shouldShowUpdateDialogForDay(
+                dismissedDateKey = null,
+                dismissedVersionCode = 0,
+                releaseVersionCode = 108,
+                todayDateKey = "2026-12-27"
+            )
+        )
 
-        val untrustedUrlJson = """
-            {
-              "tag_name": "v107",
-              "draft": false,
-              "body": "Spoofed host",
-              "assets": [
-                {
-                  "name": "Ordin.apk",
-                  "browser_download_url": "https://evil.example.com/Ordin.apk"
-                }
-              ]
-            }
-        """.trimIndent()
-        assertNull(AppUpdateRepository.parseGithubReleaseJson(untrustedUrlJson))
+        // Dismissed today for same version: do not show again today
+        assertFalse(
+            AppUpdateRepository.shouldShowUpdateDialogForDay(
+                dismissedDateKey = "2026-12-27",
+                dismissedVersionCode = 108,
+                releaseVersionCode = 108,
+                todayDateKey = "2026-12-27"
+            )
+        )
+
+        // Next calendar day: show again on first open
+        assertTrue(
+            AppUpdateRepository.shouldShowUpdateDialogForDay(
+                dismissedDateKey = "2026-12-27",
+                dismissedVersionCode = 108,
+                releaseVersionCode = 108,
+                todayDateKey = "2026-12-28"
+            )
+        )
+
+        // Even newer release published same day: always point to latest immediately
+        assertTrue(
+            AppUpdateRepository.shouldShowUpdateDialogForDay(
+                dismissedDateKey = "2026-12-27",
+                dismissedVersionCode = 108,
+                releaseVersionCode = 109,
+                todayDateKey = "2026-12-27"
+            )
+        )
     }
 
     @Test
-    fun validateGithubDownloadUrl_enforcesHttpsAndGithubHosts() {
-        assertNotNull(
-            AppUpdateRepository.validateGithubDownloadUrl(
-                "https://github.com/lilsameed/Ordin/releases/download/v105/Ordin.apk"
+    fun shouldSendDailyNotification_limitsToOncePerDayUnlessNewerReleaseArrives() {
+        assertTrue(
+            AppUpdateRepository.shouldSendDailyNotification(
+                lastNotifiedDateKey = null,
+                lastNotifiedVersionCode = 0,
+                releaseVersionCode = 108,
+                todayDateKey = "2026-12-27"
             )
         )
-        assertNotNull(
-            AppUpdateRepository.validateGithubDownloadUrl(
-                "https://objects.githubusercontent.com/github-production-release-asset/123/Ordin.apk"
+        assertFalse(
+            AppUpdateRepository.shouldSendDailyNotification(
+                lastNotifiedDateKey = "2026-12-27",
+                lastNotifiedVersionCode = 108,
+                releaseVersionCode = 108,
+                todayDateKey = "2026-12-27"
             )
         )
-        assertNull(
-            AppUpdateRepository.validateGithubDownloadUrl(
-                "http://github.com/lilsameed/Ordin/releases/download/v105/Ordin.apk"
+        assertTrue(
+            AppUpdateRepository.shouldSendDailyNotification(
+                lastNotifiedDateKey = "2026-12-27",
+                lastNotifiedVersionCode = 108,
+                releaseVersionCode = 108,
+                todayDateKey = "2026-12-28"
             )
         )
-        assertNull(
-            AppUpdateRepository.validateGithubDownloadUrl("javascript:alert(1)")
+        assertTrue(
+            AppUpdateRepository.shouldSendDailyNotification(
+                lastNotifiedDateKey = "2026-12-27",
+                lastNotifiedVersionCode = 108,
+                releaseVersionCode = 109,
+                todayDateKey = "2026-12-27"
+            )
         )
-        assertNull(
-            AppUpdateRepository.validateGithubDownloadUrl("https://evil.com/Ordin.apk")
-        )
+    }
+
+    @Test
+    fun verifyFileSha256_validatesMatchingZipPayloadAndRejectsTamperedFile() {
+        val repo = AppUpdateRepository()
+        val tempFile = File.createTempFile("ordin-test-apk", ".apk")
+        try {
+            val payload = ByteArray(2048) { 0x42 }
+            // Valid ZIP/APK magic header PK\x03\x04
+            payload[0] = 0x50
+            payload[1] = 0x4B
+            payload[2] = 0x03
+            payload[3] = 0x04
+            tempFile.writeBytes(payload)
+
+            val expectedHash = MessageDigest.getInstance("SHA-256")
+                .digest(payload)
+                .joinToString("") { "%02x".format(it) }
+
+            assertTrue(repo.verifyFileSha256(tempFile, expectedHash))
+            assertFalse(repo.verifyFileSha256(tempFile, sampleSha256))
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    @Test
+    fun formatMegabytes_formatsCleanOneDecimalLabel() {
+        assertEquals("0.0 MB", AppUpdateRepository.formatMegabytes(0L))
+        assertEquals("10.0 MB", AppUpdateRepository.formatMegabytes(10L * 1024L * 1024L))
+        assertEquals("18.5 MB", AppUpdateRepository.formatMegabytes((18.5 * 1024.0 * 1024.0).toLong()))
     }
 }

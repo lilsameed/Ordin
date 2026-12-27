@@ -1,7 +1,9 @@
 package com.example
 
+import android.Manifest
 import android.animation.ObjectAnimator
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -28,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.animation.doOnEnd
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
@@ -35,8 +38,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.notifications.NotificationHelper
 import com.example.storage.AppUpdateRepository
-import com.example.storage.AppUpdateUiState
-import com.example.ui.components.AppUpdateReadyDialog
+import com.example.ui.components.AppUpdateModalDialog
+import com.example.ui.components.InstallPermissionExplanationDialog
 import com.example.ui.screens.TimetableScreen
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.TUTimetableTheme
@@ -52,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private var isFirstScreenReady = false
 
     private var pendingApkPathAfterPermission: String? = null
+    private val installPermissionExplanationPath = mutableStateOf<String?>(null)
 
     private val unknownSourcesSettingsLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -61,6 +65,12 @@ class MainActivity : ComponentActivity() {
         if (pendingPath != null && canInstallPackages()) {
             launchApkInstaller(pendingPath)
         }
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onNotificationPermissionResult(granted)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,6 +99,8 @@ class MainActivity : ComponentActivity() {
             val themeOverride by viewModel.themeOverride.collectAsState()
             val appUpdateUiState by viewModel.appUpdateUiState.collectAsState()
             val pendingInstallApkPath by viewModel.pendingInstallApkPath.collectAsState()
+            val requestNotifPerm by viewModel.requestUpdateNotificationPermission.collectAsState()
+            val explanationApkPath by installPermissionExplanationPath
             val isSystemDark = isSystemInDarkTheme()
             val useDarkTheme = when (themeOverride) {
                 "light" -> false
@@ -99,15 +111,29 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(pendingInstallApkPath) {
                 val apkPath = pendingInstallApkPath ?: return@LaunchedEffect
                 viewModel.consumePendingInstallApkPath()
-                requestInstallOrLaunchInstaller(apkPath)
+                requestInstallOrExplainPermission(apkPath)
+            }
+
+            LaunchedEffect(requestNotifPerm) {
+                if (requestNotifPerm) {
+                    viewModel.consumeUpdateNotificationPermissionRequest()
+                    maybeRequestPostNotificationsPermission()
+                }
             }
 
             var is24HourFormat by remember { mutableStateOf(DateFormat.is24HourFormat(this@MainActivity)) }
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_RESUME) {
-                        is24HourFormat = DateFormat.is24HourFormat(this@MainActivity)
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> {
+                            is24HourFormat = DateFormat.is24HourFormat(this@MainActivity)
+                            viewModel.onAppResumed()
+                        }
+                        Lifecycle.Event.ON_PAUSE -> {
+                            viewModel.onAppPaused()
+                        }
+                        else -> Unit
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
@@ -128,15 +154,43 @@ class MainActivity : ComponentActivity() {
                         TimetableScreen(viewModel = viewModel)
                     }
 
-                    val readyState = appUpdateUiState as? AppUpdateUiState.Ready
-                    if (readyState != null && readyState.showDialog) {
-                        AppUpdateReadyDialog(
-                            info = readyState.info,
-                            onUpdateNow = { viewModel.onUpdateNowClicked() },
-                            onLater = { viewModel.onUpdateLaterClicked() }
+                    AppUpdateModalDialog(
+                        state = appUpdateUiState,
+                        currentVersionName = BuildConfig.VERSION_NAME,
+                        onUpdateNow = { viewModel.onUpdateNowClicked() },
+                        onLater = { viewModel.onUpdateLaterClicked() },
+                        onCancelDownload = { viewModel.cancelAppUpdateDownload() },
+                        onMinimizeDownloading = { viewModel.minimizeDownloadDialog() },
+                        onRetry = { viewModel.retryAppUpdate() }
+                    )
+
+                    explanationApkPath?.let { apkPath ->
+                        InstallPermissionExplanationDialog(
+                            onOpenSettings = {
+                                installPermissionExplanationPath.value = null
+                                openUnknownSourcesSettings(apkPath)
+                            },
+                            onDismiss = {
+                                installPermissionExplanationPath.value = null
+                            }
                         )
                     }
                 }
+            }
+        }
+    }
+
+    private fun maybeRequestPostNotificationsPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            try {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } catch (_: Exception) {
+                // Never crash if launcher is unavailable
             }
         }
     }
@@ -146,26 +200,34 @@ class MainActivity : ComponentActivity() {
             packageManager.canRequestPackageInstalls()
     }
 
-    private fun requestInstallOrLaunchInstaller(apkPath: String) {
-        val safeFile = appUpdateRepository.resolveSafeCachedApkFile(this, apkPath) ?: return
+    private fun requestInstallOrExplainPermission(apkPath: String) {
+        val safeFile = appUpdateRepository.resolveSafeApkFile(this, apkPath) ?: return
         if (!canInstallPackages() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            pendingApkPathAfterPermission = safeFile.absolutePath
-            try {
-                val settingsIntent = Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:$packageName")
-                )
-                unknownSourcesSettingsLauncher.launch(settingsIntent)
-            } catch (_: Exception) {
-                pendingApkPathAfterPermission = null
-            }
+            installPermissionExplanationPath.value = safeFile.absolutePath
             return
         }
         launchApkInstaller(safeFile.absolutePath)
     }
 
+    private fun openUnknownSourcesSettings(apkPath: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            launchApkInstaller(apkPath)
+            return
+        }
+        pendingApkPathAfterPermission = apkPath
+        try {
+            val settingsIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")
+            )
+            unknownSourcesSettingsLauncher.launch(settingsIntent)
+        } catch (_: Exception) {
+            pendingApkPathAfterPermission = null
+        }
+    }
+
     private fun launchApkInstaller(apkPath: String) {
-        val safeFile = appUpdateRepository.resolveSafeCachedApkFile(this, apkPath) ?: return
+        val safeFile = appUpdateRepository.resolveSafeApkFile(this, apkPath) ?: return
         try {
             val contentUri = FileProvider.getUriForFile(
                 this,
@@ -179,7 +241,7 @@ class MainActivity : ComponentActivity() {
             }
             startActivity(installIntent)
         } catch (_: Exception) {
-            // Installer unavailable or denied; never crash
+            // Installer unavailable or denied; verified APK remains ready for retry
         }
     }
 
