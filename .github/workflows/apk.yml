@@ -1,5 +1,11 @@
 name: Build APK
-on: workflow_dispatch
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "What's new"
+        default: "• Bug fixes and improvements"
 
 permissions:
   contents: write
@@ -42,4 +48,5 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$VERSION_CODE" app/build/outputs/apk/release/app-release.apk --generate-notes
+          NOTES: ${{ inputs.notes }}
+        run: gh release create "v$VERSION_CODE" app/build/outputs/apk/release/app-release.apk --notes "$NOTES"
