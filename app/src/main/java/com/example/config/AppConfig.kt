@@ -14,7 +14,7 @@ object AppConfig {
     const val UNIVERSITY_WEBSITE_URL = "https://tu.edu.pk"
 
     // Menu support & legal links (rows with empty values are hidden automatically)
-    const val APP_SHARE_URL = "https://tu.edu.pk"
+    const val APP_SHARE_URL = "https://github.com/lilsameed/Ordin/releases/latest"
     const val SUPPORT_EMAIL = "sameedjaved86@gmail.com"
     const val PRIVACY_POLICY_URL = ""
     const val TERMS_URL = ""

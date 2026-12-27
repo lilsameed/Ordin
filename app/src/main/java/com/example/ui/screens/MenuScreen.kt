@@ -296,7 +296,21 @@ fun MenuScreen(
                         icon = Icons.Outlined.Share,
                         title = "Share the app",
                         onClick = {
-                            val shareText = "Ordin, the timetable app for Thal University Bhakkar\n${AppConfig.APP_SHARE_URL}"
+                            val shareText = """
+                                *Ordin*
+                                Your timetable, exams and reminders in one place.
+
+                                • Daily lectures with room numbers
+                                • Exam date sheet
+                                • Lecture reminders
+                                • Teacher schedules
+
+                                *Download for Android*
+                                https://github.com/lilsameed/Ordin/releases/latest
+
+                                *Developed by Sameed*
+                                https://github.com/lilsameed/Ordin
+                            """.trimIndent()
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, shareText)
