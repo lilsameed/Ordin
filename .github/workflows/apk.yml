@@ -87,8 +87,8 @@ jobs:
 
       - name: Verify APK signing certificate
         run: |
-          CERT_INFO=$(keytool -printcert -jarfile app/build/outputs/apk/release/app-release.apk)
-          echo "$CERT_INFO" | grep -E "Owner:|SHA256:" || { echo "::error::APK is not signed with a valid release certificate"; exit 1; }
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
 
       - uses: actions/upload-artifact@v4
         with:
