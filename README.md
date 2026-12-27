@@ -70,4 +70,4 @@ Release builds run from **Actions → Build APK**.
 
 ---
 
-<p align="center">Made by <a href="https://github.com/lilsameed">Sameed</a></p>
+<p align="center">Made by <a href="https://github.com/lilsameed">Sam</a></p>
