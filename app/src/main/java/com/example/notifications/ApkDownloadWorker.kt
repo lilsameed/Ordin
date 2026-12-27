@@ -22,17 +22,24 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.File
 import java.io.FileOutputStream
-import java.security.MessageDigest
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * Unique foreground WorkManager worker that downloads the APK ONLY after the user taps
- * "Update Now" (or "Retry"). Continues cleanly in the background, updates both in-app
- * progress and a progress notification with Cancel, checks available storage, verifies
- * the SHA-256 checksum, and prevents duplicate downloads via ExistingWorkPolicy.KEEP.
+ * Unique expedited foreground WorkManager worker that downloads the APK ONLY after the user
+ * taps "Update Now" (or "Retry").
+ *
+ * Key guarantees:
+ * - Continues downloading when minimized, screen is off, or app is swiped from recents
+ *   using SystemForegroundService (foregroundServiceType="dataSync").
+ * - Reports percentage, downloaded/total MB, and download speed in lockstep to both
+ *   in-app observers (`setProgress`) and the top notification bar progress notification.
+ * - Prevents duplicate downloads via ExistingWorkPolicy.KEEP.
+ * - Supports HTTP `Range` resume on Retry after a network drop (keeping partial `.tmp` file),
+ *   while Cancel deletes the partial `.tmp` file immediately.
+ * - Verifies full-file SHA-256 checksum & ZIP header before promoting to final verified APK.
  */
 class ApkDownloadWorker(
     appContext: Context,
@@ -58,6 +65,7 @@ class ApkDownloadWorker(
             percent = 0,
             downloadedBytes = 0L,
             totalBytes = expectedSize,
+            speedBytesPerSec = 0L,
             verifying = false
         )
     }
@@ -106,14 +114,6 @@ class ApkDownloadWorker(
             )
         }
 
-        if (!repo.hasEnoughStorageForApk(applicationContext, expectedSize)) {
-            val neededMb = AppUpdateRepository.formatMegabytes(expectedSize + 20L * 1024L * 1024L)
-            return failureResult(
-                AppUpdateFailureReason.LOW_STORAGE,
-                "Not enough storage space to download this update (need at least $neededMb free)."
-            )
-        }
-
         val targetFile = repo.resolveTargetApkFile(applicationContext, versionCode)
             ?: return failureResult(
                 AppUpdateFailureReason.DOWNLOAD_FAILED,
@@ -121,155 +121,257 @@ class ApkDownloadWorker(
             )
         val tempFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
 
+        // Clean up any stale partial files from older versions.
+        targetFile.parentFile?.listFiles()?.forEach { file ->
+            if (file.isFile && file.name.endsWith(".tmp") && file.name != tempFile.name) {
+                file.delete()
+            }
+        }
+
+        // Determine if we can resume an existing partial download for this exact version.
+        var resumeFromBytes = if (tempFile.exists() && tempFile.isFile) {
+            val len = tempFile.length()
+            if (len > 0L && (expectedSize <= 0L || len < expectedSize)) {
+                len
+            } else if (expectedSize > 0L && len == expectedSize) {
+                // Already downloaded all bytes before interruption; verify directly below if valid!
+                len
+            } else {
+                tempFile.delete()
+                0L
+            }
+        } else {
+            0L
+        }
+
+        // Check storage for remaining bytes needed.
+        val remainingExpectedBytes = (expectedSize - resumeFromBytes).coerceAtLeast(1024L)
+        if (!repo.hasEnoughStorageForApk(applicationContext, remainingExpectedBytes)) {
+            val neededMb = AppUpdateRepository.formatMegabytes(remainingExpectedBytes + 20L * 1024L * 1024L)
+            return failureResult(
+                AppUpdateFailureReason.LOW_STORAGE,
+                "Not enough storage space to download this update (need at least $neededMb free)."
+            )
+        }
+
         try {
+            val initialPct = if (expectedSize > 0L && resumeFromBytes > 0L) {
+                ((resumeFromBytes * 100L) / expectedSize).toInt().coerceIn(0, 99)
+            } else {
+                0
+            }
+
             // Replace any "New update available" alert with the live progress bar notification.
             NotificationManagerCompat.from(applicationContext)
                 .cancel(NotificationHelper.NOTIFICATION_ID_APP_UPDATE)
-            promoteToForeground(versionName, versionCode, 0, 0L, expectedSize, verifying = false)
-            updateProgressNotification(versionName, versionCode, 0, 0L, expectedSize, verifying = false)
-            setProgress(
-                workDataOf(
-                    KEY_PROGRESS_PERCENT to 0,
-                    KEY_DOWNLOADED_BYTES to 0L,
-                    KEY_TOTAL_BYTES to expectedSize,
-                    KEY_VERIFYING to false
-                )
+            promoteToForeground(
+                versionName = versionName,
+                versionCode = versionCode,
+                percent = initialPct,
+                downloadedBytes = resumeFromBytes,
+                totalBytes = expectedSize,
+                speedBytesPerSec = 0L,
+                verifying = false
+            )
+            updateProgressNotification(
+                versionName = versionName,
+                versionCode = versionCode,
+                percent = initialPct,
+                downloadedBytes = resumeFromBytes,
+                totalBytes = expectedSize,
+                speedBytesPerSec = 0L,
+                verifying = false
+            )
+            emitProgress(
+                percent = initialPct,
+                downloadedBytes = resumeFromBytes,
+                totalBytes = expectedSize,
+                speedBytesPerSec = 0L,
+                verifying = false
             )
 
-            if (tempFile.exists()) tempFile.delete()
-
-            val request = Request.Builder()
-                .url(apkUrl)
-                .header("Accept", "application/octet-stream")
-                .header("User-Agent", "Ordin-Android/${BuildConfig.VERSION_NAME}")
-                .get()
-                .build()
-
-            val digest = MessageDigest.getInstance("SHA-256")
-            var downloadedBytes = 0L
+            var downloadedBytes = resumeFromBytes
             var totalBytes = expectedSize
 
-            downloadClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return failureResult(
-                        AppUpdateFailureReason.DOWNLOAD_FAILED,
-                        "Download failed (HTTP ${response.code}). Tap Retry to try again."
-                    )
+            // Skip network fetch only if tempFile already has the exact expected byte count.
+            val needsNetworkFetch = !(expectedSize > 0L && tempFile.exists() && tempFile.length() == expectedSize)
+            if (needsNetworkFetch) {
+                var response = executeDownloadRequest(apkUrl, resumeFromBytes)
+
+                // If server returns 416 Range Not Satisfiable, clear partial file and restart cleanly from byte 0.
+                if (response.code == 416 && resumeFromBytes > 0L) {
+                    response.close()
+                    tempFile.delete()
+                    resumeFromBytes = 0L
+                    downloadedBytes = 0L
+                    response = executeDownloadRequest(apkUrl, 0L)
                 }
 
-                val body = response.body
-                    ?: return failureResult(
-                        AppUpdateFailureReason.DOWNLOAD_FAILED,
-                        "Download failed because the server returned an empty file. Tap Retry."
-                    )
-
-                val contentLength = body.contentLength()
-                if (contentLength > 0L) {
-                    totalBytes = contentLength
-                }
-                if (totalBytes > AppUpdateRepository.MAX_APK_SIZE_BYTES) {
-                    return failureResult(
-                        AppUpdateFailureReason.DOWNLOAD_FAILED,
-                        "Update file exceeds the maximum supported size."
-                    )
-                }
-                if (!repo.hasEnoughStorageForApk(applicationContext, totalBytes)) {
-                    val neededMb = AppUpdateRepository.formatMegabytes(totalBytes + 20L * 1024L * 1024L)
-                    return failureResult(
-                        AppUpdateFailureReason.LOW_STORAGE,
-                        "Not enough storage space to download this update (need at least $neededMb free)."
-                    )
-                }
-
-                var lastReportedPercent = -1
-                var lastProgressEmitMs = 0L
-                var lastNotifEmitMs = 0L
-
-                body.byteStream().use { input ->
-                    FileOutputStream(tempFile).use { output ->
-                        val buffer = ByteArray(16 * 1024)
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            if (isStopped) {
-                                throw CancellationException("Download canceled")
-                            }
-                            val read = input.read(buffer)
-                            if (read == -1) break
-
-                            downloadedBytes += read
-                            if (downloadedBytes > AppUpdateRepository.MAX_APK_SIZE_BYTES) {
-                                return failureResult(
-                                    AppUpdateFailureReason.DOWNLOAD_FAILED,
-                                    "Update file exceeds the maximum supported size."
-                                )
-                            }
-
-                            output.write(buffer, 0, read)
-                            digest.update(buffer, 0, read)
-
-                            val pct = if (totalBytes > 0L) {
-                                ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
-                            } else {
-                                0
-                            }
-                            val now = System.currentTimeMillis()
-                            if (pct != lastReportedPercent && (pct - lastReportedPercent >= 1 || pct == 100) &&
-                                now - lastProgressEmitMs >= 180L ||
-                                pct == 100 && lastReportedPercent != 100
-                            ) {
-                                lastReportedPercent = pct
-                                lastProgressEmitMs = now
-                                setProgress(
-                                    workDataOf(
-                                        KEY_PROGRESS_PERCENT to pct,
-                                        KEY_DOWNLOADED_BYTES to downloadedBytes,
-                                        KEY_TOTAL_BYTES to totalBytes,
-                                        KEY_VERIFYING to false
-                                    )
-                                )
-                            }
-                            if (now - lastNotifEmitMs >= 450L || (pct == 100 && lastReportedPercent == 100 && now - lastNotifEmitMs >= 100L)) {
-                                lastNotifEmitMs = now
-                                updateProgressNotification(
-                                    versionName = versionName,
-                                    versionCode = versionCode,
-                                    percent = pct,
-                                    downloadedBytes = downloadedBytes,
-                                    totalBytes = totalBytes,
-                                    verifying = false
-                                )
-                            }
+                response.use { res ->
+                    if (!res.isSuccessful) {
+                        if (res.code in 400..499) {
+                            tempFile.delete()
                         }
-                        output.flush()
+                        NotificationHelper.cancelDownloadProgressNotification(applicationContext)
+                        return failureResult(
+                            AppUpdateFailureReason.SERVER_ERROR,
+                            "Server error (HTTP ${res.code}). Please tap Retry in a moment."
+                        )
+                    }
+
+                    val body = res.body
+                        ?: run {
+                            NotificationHelper.cancelDownloadProgressNotification(applicationContext)
+                            return failureResult(
+                                AppUpdateFailureReason.SERVER_ERROR,
+                                "Server returned an empty file. Tap Retry to try again."
+                            )
+                        }
+
+                    val isPartialResume = res.code == 206 && resumeFromBytes > 0L
+                    if (!isPartialResume) {
+                        // Server ignored Range or this is a fresh download: start from byte 0.
+                        resumeFromBytes = 0L
+                        downloadedBytes = 0L
+                    }
+
+                    val contentLength = body.contentLength()
+                    val parsedTotalFromRange = parseTotalBytesFromContentRange(res.header("Content-Range"))
+                    totalBytes = when {
+                        parsedTotalFromRange != null && parsedTotalFromRange > 0L -> parsedTotalFromRange
+                        isPartialResume && contentLength > 0L -> resumeFromBytes + contentLength
+                        !isPartialResume && contentLength > 0L -> contentLength
+                        else -> expectedSize
+                    }
+
+                    if (totalBytes > AppUpdateRepository.MAX_APK_SIZE_BYTES) {
+                        tempFile.delete()
+                        NotificationHelper.cancelDownloadProgressNotification(applicationContext)
+                        return failureResult(
+                            AppUpdateFailureReason.DOWNLOAD_FAILED,
+                            "Update file exceeds the maximum supported size."
+                        )
+                    }
+
+                    val bytesLeftToWrite = (totalBytes - downloadedBytes).coerceAtLeast(1024L)
+                    if (!repo.hasEnoughStorageForApk(applicationContext, bytesLeftToWrite)) {
+                        val neededMb = AppUpdateRepository.formatMegabytes(bytesLeftToWrite + 20L * 1024L * 1024L)
+                        NotificationHelper.cancelDownloadProgressNotification(applicationContext)
+                        return failureResult(
+                            AppUpdateFailureReason.LOW_STORAGE,
+                            "Not enough storage space to download this update (need at least $neededMb free)."
+                        )
+                    }
+
+                    var lastReportedPercent = -1
+                    var lastProgressEmitMs = 0L
+                    var lastNotifEmitMs = 0L
+                    var speedWindowStartMs = System.currentTimeMillis()
+                    var speedWindowBytes = 0L
+                    var smoothedSpeedBytesPerSec = 0L
+
+                    body.byteStream().use { input ->
+                        FileOutputStream(tempFile, isPartialResume).use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                if (isStopped) {
+                                    throw CancellationException("Download canceled")
+                                }
+                                val read = input.read(buffer)
+                                if (read == -1) break
+
+                                downloadedBytes += read
+                                speedWindowBytes += read
+                                if (downloadedBytes > AppUpdateRepository.MAX_APK_SIZE_BYTES) {
+                                    tempFile.delete()
+                                    NotificationHelper.cancelDownloadProgressNotification(applicationContext)
+                                    return failureResult(
+                                        AppUpdateFailureReason.DOWNLOAD_FAILED,
+                                        "Update file exceeds the maximum supported size."
+                                    )
+                                }
+
+                                output.write(buffer, 0, read)
+
+                                val now = System.currentTimeMillis()
+                                val speedElapsedMs = now - speedWindowStartMs
+                                if (speedElapsedMs >= 500L) {
+                                    val instantSpeed = (speedWindowBytes * 1000L) / speedElapsedMs.coerceAtLeast(1L)
+                                    smoothedSpeedBytesPerSec = if (smoothedSpeedBytesPerSec == 0L) {
+                                        instantSpeed
+                                    } else {
+                                        ((smoothedSpeedBytesPerSec * 7L) + (instantSpeed * 3L)) / 10L
+                                    }
+                                    speedWindowStartMs = now
+                                    speedWindowBytes = 0L
+                                }
+
+                                val pct = if (totalBytes > 0L) {
+                                    ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                } else {
+                                    0
+                                }
+
+                                if ((pct != lastReportedPercent && now - lastProgressEmitMs >= 180L) ||
+                                    now - lastProgressEmitMs >= 350L ||
+                                    (pct == 100 && lastReportedPercent != 100)
+                                ) {
+                                    lastReportedPercent = pct
+                                    lastProgressEmitMs = now
+                                    emitProgress(
+                                        percent = pct,
+                                        downloadedBytes = downloadedBytes,
+                                        totalBytes = totalBytes,
+                                        speedBytesPerSec = smoothedSpeedBytesPerSec,
+                                        verifying = false
+                                    )
+                                }
+
+                                if (now - lastNotifEmitMs >= 450L || (pct == 100 && now - lastNotifEmitMs >= 100L)) {
+                                    lastNotifEmitMs = now
+                                    updateProgressNotification(
+                                        versionName = versionName,
+                                        versionCode = versionCode,
+                                        percent = pct,
+                                        downloadedBytes = downloadedBytes,
+                                        totalBytes = totalBytes,
+                                        speedBytesPerSec = smoothedSpeedBytesPerSec,
+                                        verifying = false
+                                    )
+                                }
+                            }
+                            output.flush()
+                        }
                     }
                 }
             }
 
-            // Verify checksum & ZIP/APK structure
-            setProgress(
-                workDataOf(
-                    KEY_PROGRESS_PERCENT to 100,
-                    KEY_DOWNLOADED_BYTES to downloadedBytes,
-                    KEY_TOTAL_BYTES to totalBytes.coerceAtLeast(downloadedBytes),
-                    KEY_VERIFYING to true
-                )
+            // Full-file SHA-256 + ZIP magic header verification (covers both fresh & resumed downloads).
+            val finalTotalBytes = totalBytes.coerceAtLeast(tempFile.length())
+            emitProgress(
+                percent = 100,
+                downloadedBytes = finalTotalBytes,
+                totalBytes = finalTotalBytes,
+                speedBytesPerSec = 0L,
+                verifying = true
             )
             updateProgressNotification(
                 versionName = versionName,
                 versionCode = versionCode,
                 percent = 100,
-                downloadedBytes = downloadedBytes,
-                totalBytes = totalBytes.coerceAtLeast(downloadedBytes),
+                downloadedBytes = finalTotalBytes,
+                totalBytes = finalTotalBytes,
+                speedBytesPerSec = 0L,
                 verifying = true
             )
 
-            val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }.lowercase(Locale.US)
-            if (actualSha256 != expectedSha256 || !AppUpdateRepository.hasZipMagicHeader(tempFile)) {
+            if (!repo.verifyFileSha256(tempFile, expectedSha256)) {
                 tempFile.delete()
                 NotificationHelper.cancelDownloadProgressNotification(applicationContext)
                 return failureResult(
                     AppUpdateFailureReason.CHECKSUM_MISMATCH,
-                    "Update verification failed because the downloaded file didn't match its checksum. Tap Retry to download again."
+                    "The downloaded file appears corrupted. Tap Retry to download a fresh copy."
                 )
             }
 
@@ -297,24 +399,58 @@ class ApkDownloadWorker(
                 )
             )
         } catch (e: CancellationException) {
+            // User canceled: delete partial file immediately and remove progress notification.
             tempFile.delete()
             NotificationHelper.cancelDownloadProgressNotification(applicationContext)
             throw e
-        } catch (e: Exception) {
-            tempFile.delete()
+        } catch (_: Exception) {
+            // Network drop / interruption: KEEP tempFile so Retry can resume via HTTP Range!
             NotificationHelper.cancelDownloadProgressNotification(applicationContext)
-            val reason = if (!repo.isDeviceOnline(applicationContext)) {
+            val hasPartial = tempFile.exists() && tempFile.length() > 0L
+            val isOffline = !repo.isDeviceOnline(applicationContext)
+            val reason = if (isOffline) {
                 AppUpdateFailureReason.NO_INTERNET
             } else {
                 AppUpdateFailureReason.DOWNLOAD_FAILED
             }
-            val msg = if (reason == AppUpdateFailureReason.NO_INTERNET) {
-                "Download interrupted because internet connection was lost. Tap Retry to try again."
-            } else {
-                "Download failed or was interrupted. Tap Retry to try again."
+            val msg = when {
+                isOffline && hasPartial -> "Internet connection lost. Tap Retry to resume the download."
+                isOffline -> "No internet connection. Connect to the internet and tap Retry."
+                hasPartial -> "Download was interrupted. Tap Retry to resume."
+                else -> "Download was interrupted. Tap Retry to try again."
             }
             return failureResult(reason, msg)
         }
+    }
+
+    private fun executeDownloadRequest(apkUrl: String, resumeFromBytes: Long): Response {
+        val builder = Request.Builder()
+            .url(apkUrl)
+            .header("Accept", "application/octet-stream")
+            .header("User-Agent", "Ordin-Android/${BuildConfig.VERSION_NAME}")
+            .get()
+        if (resumeFromBytes > 0L) {
+            builder.header("Range", "bytes=$resumeFromBytes-")
+        }
+        return downloadClient.newCall(builder.build()).execute()
+    }
+
+    private suspend fun emitProgress(
+        percent: Int,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        speedBytesPerSec: Long,
+        verifying: Boolean
+    ) {
+        setProgress(
+            workDataOf(
+                KEY_PROGRESS_PERCENT to percent,
+                KEY_DOWNLOADED_BYTES to downloadedBytes,
+                KEY_TOTAL_BYTES to totalBytes,
+                KEY_SPEED_BYTES_PER_SEC to speedBytesPerSec,
+                KEY_VERIFYING to verifying
+            )
+        )
     }
 
     private fun createForegroundInfo(
@@ -323,6 +459,7 @@ class ApkDownloadWorker(
         percent: Int,
         downloadedBytes: Long,
         totalBytes: Long,
+        speedBytesPerSec: Long,
         verifying: Boolean
     ): ForegroundInfo {
         val notification = NotificationHelper.buildDownloadProgressNotification(
@@ -332,6 +469,7 @@ class ApkDownloadWorker(
             progressPercent = percent,
             downloadedBytes = downloadedBytes,
             totalBytes = totalBytes,
+            speedBytesPerSec = speedBytesPerSec,
             verifying = verifying
         )
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -354,6 +492,7 @@ class ApkDownloadWorker(
         percent: Int,
         downloadedBytes: Long,
         totalBytes: Long,
+        speedBytesPerSec: Long,
         verifying: Boolean
     ) {
         try {
@@ -364,11 +503,12 @@ class ApkDownloadWorker(
                     percent = percent,
                     downloadedBytes = downloadedBytes,
                     totalBytes = totalBytes,
+                    speedBytesPerSec = speedBytesPerSec,
                     verifying = verifying
                 )
             )
         } catch (_: Exception) {
-            // If foreground promotion is unavailable (e.g. OS restriction), still post notification and continue download
+            // If foreground promotion is restricted, progress notification still posts and download continues
         }
     }
 
@@ -378,6 +518,7 @@ class ApkDownloadWorker(
         percent: Int,
         downloadedBytes: Long,
         totalBytes: Long,
+        speedBytesPerSec: Long,
         verifying: Boolean
     ) {
         NotificationHelper.showDownloadProgressNotification(
@@ -387,6 +528,7 @@ class ApkDownloadWorker(
             progressPercent = percent,
             downloadedBytes = downloadedBytes,
             totalBytes = totalBytes,
+            speedBytesPerSec = speedBytesPerSec,
             verifying = verifying
         )
     }
@@ -413,11 +555,21 @@ class ApkDownloadWorker(
         const val KEY_PROGRESS_PERCENT = "progress_percent"
         const val KEY_DOWNLOADED_BYTES = "downloaded_bytes"
         const val KEY_TOTAL_BYTES = "total_bytes"
+        const val KEY_SPEED_BYTES_PER_SEC = "speed_bytes_per_sec"
         const val KEY_VERIFYING = "verifying"
 
         const val KEY_RESULT_APK_PATH = "result_apk_path"
         const val KEY_ERROR_REASON = "error_reason"
         const val KEY_ERROR_MESSAGE = "error_message"
+
+        internal fun parseTotalBytesFromContentRange(contentRange: String?): Long? {
+            val raw = contentRange?.trim().orEmpty()
+            val slashIdx = raw.lastIndexOf('/')
+            if (slashIdx < 0 || slashIdx == raw.lastIndex) return null
+            val totalPart = raw.substring(slashIdx + 1).trim()
+            if (totalPart == "*") return null
+            return totalPart.toLongOrNull()?.takeIf { it > 0L }
+        }
 
         fun enqueueDownload(context: Context, info: AppUpdateInfo) {
             val input: Data = workDataOf(

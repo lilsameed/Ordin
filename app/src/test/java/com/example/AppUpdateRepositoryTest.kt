@@ -186,4 +186,27 @@ class AppUpdateRepositoryTest {
         assertEquals("10.0 MB", AppUpdateRepository.formatMegabytes(10L * 1024L * 1024L))
         assertEquals("18.5 MB", AppUpdateRepository.formatMegabytes((18.5 * 1024.0 * 1024.0).toLong()))
     }
+
+    @Test
+    fun formatSpeed_formatsKilobytesAndMegabytesPerSecond() {
+        assertEquals("", AppUpdateRepository.formatSpeed(0L))
+        assertEquals("512 KB/s", AppUpdateRepository.formatSpeed(512L * 1024L))
+        assertEquals("2.5 MB/s", AppUpdateRepository.formatSpeed((2.5 * 1024.0 * 1024.0).toLong()))
+    }
+
+    @Test
+    fun parseTotalBytesFromContentRange_extractsTotalSizeOn206Resume() {
+        assertEquals(
+            24_500_000L,
+            com.example.notifications.ApkDownloadWorker.parseTotalBytesFromContentRange(
+                "bytes 1048576-24499999/24500000"
+            )
+        )
+        assertNull(
+            com.example.notifications.ApkDownloadWorker.parseTotalBytesFromContentRange("bytes 0-100/*")
+        )
+        assertNull(
+            com.example.notifications.ApkDownloadWorker.parseTotalBytesFromContentRange(null)
+        )
+    }
 }

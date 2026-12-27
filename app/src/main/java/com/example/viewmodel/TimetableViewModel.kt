@@ -220,6 +220,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     private var lastAutoUpdateCheckMillis: Long = 0L
     private var observedDownloadWorkId: UUID? = null
     private var handledTerminalWorkId: UUID? = null
+    private var downloadDialogMinimizedInSession: Boolean = false
     @Volatile
     private var isAppInForeground: Boolean = true
 
@@ -227,10 +228,10 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun onNotificationTargetReceived(target: String?) {
         if (target.isNullOrBlank()) return
-        if (target == NotificationHelper.TARGET_APP_UPDATE) {
-            openAppUpdateDialogFromNotification()
-        } else {
-            _pendingNotificationTarget.value = target
+        when (target) {
+            NotificationHelper.TARGET_APP_UPDATE -> openAppUpdateDialogFromNotification()
+            NotificationHelper.TARGET_APP_UPDATE_INSTALL -> launchVerifiedUpdateFromNotification()
+            else -> _pendingNotificationTarget.value = target
         }
     }
 
@@ -259,6 +260,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
         com.example.notifications.TimetableUpdateWorker.schedulePeriodicCheck(getApplication())
         AppUpdateCheckWorker.schedulePeriodicCheck(getApplication())
+        com.example.notifications.OrdinMessagingService.subscribeToAppUpdatesTopic()
         com.example.notifications.OrdinMessagingService.syncTopicSubscription(
             repository.notificationSettings.value.timetableUpdatesAlert
         )
@@ -2311,18 +2313,15 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 val downloaded = workInfo.progress.getLong(ApkDownloadWorker.KEY_DOWNLOADED_BYTES, 0L)
                 val total = workInfo.progress.getLong(ApkDownloadWorker.KEY_TOTAL_BYTES, info.fileSizeBytes)
                     .takeIf { it > 0L } ?: info.fileSizeBytes
+                val speed = workInfo.progress.getLong(ApkDownloadWorker.KEY_SPEED_BYTES_PER_SEC, 0L)
                 val verifying = workInfo.progress.getBoolean(ApkDownloadWorker.KEY_VERIFYING, false)
-                val keepDialogOpen = when (val cur = _appUpdateUiState.value) {
-                    is AppUpdateUiState.Downloading -> cur.showDialog
-                    is AppUpdateUiState.Available -> cur.showDialog
-                    is AppUpdateUiState.Failed -> cur.showDialog
-                    else -> true
-                }
+                val keepDialogOpen = !downloadDialogMinimizedInSession
                 _appUpdateUiState.value = AppUpdateUiState.Downloading(
                     info = info,
                     progressPercent = pct,
                     downloadedBytes = downloaded,
                     totalBytes = total,
+                    speedBytesPerSec = speed,
                     verifying = verifying,
                     showDialog = keepDialogOpen
                 )
@@ -2425,6 +2424,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun openAppUpdateDialogFromNotification() {
         val context = getApplication<Application>()
+        downloadDialogMinimizedInSession = false
         when (val cur = _appUpdateUiState.value) {
             is AppUpdateUiState.Downloading -> {
                 _appUpdateUiState.value = cur.copy(showDialog = true)
@@ -2459,7 +2459,40 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun launchVerifiedUpdateFromNotification() {
+        val context = getApplication<Application>()
+        val info = currentReleaseInfo()
+            ?: appUpdateRepository.loadSavedRelease(context, BuildConfig.VERSION_CODE)
+        if (info == null) {
+            openAppUpdateDialogFromNotification()
+            return
+        }
+        viewModelScope.launch {
+            val verifiedFile = withContext(Dispatchers.IO) {
+                val cached = appUpdateRepository.getVerifiedCachedApk(context, info)
+                if (cached != null && appUpdateRepository.verifyFileSha256(cached, info.sha256)) {
+                    cached
+                } else {
+                    cached?.delete()
+                    null
+                }
+            }
+            if (verifiedFile != null) {
+                _appUpdateUiState.value = AppUpdateUiState.Available(
+                    info = info,
+                    verifiedApkPath = verifiedFile.absolutePath,
+                    showDialog = false
+                )
+                NotificationHelper.cancelUpdateNotifications(context)
+                _pendingInstallApkPath.value = verifiedFile.absolutePath
+            } else {
+                openAppUpdateDialogFromNotification()
+            }
+        }
+    }
+
     fun openUpdateDialog() {
+        downloadDialogMinimizedInSession = false
         when (val cur = _appUpdateUiState.value) {
             is AppUpdateUiState.Available -> _appUpdateUiState.value = cur.copy(showDialog = true)
             is AppUpdateUiState.Downloading -> _appUpdateUiState.value = cur.copy(showDialog = true)
@@ -2521,6 +2554,11 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
                     if (shouldShowDialog) {
                         maybePromptNotificationPermission()
+                    }
+
+                    // Do not overwrite an active download if WorkManager re-attached mid-check.
+                    if (_appUpdateUiState.value is AppUpdateUiState.Downloading) {
+                        return@launch
                     }
 
                     // IMPORTANT: Never auto-download here. Wait for the user to tap "Update Now".
@@ -2631,12 +2669,14 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
 
+        downloadDialogMinimizedInSession = false
         _appUpdateCheckStatus.value = null
         _appUpdateUiState.value = AppUpdateUiState.Downloading(
             info = info,
             progressPercent = 0,
             downloadedBytes = 0L,
             totalBytes = info.fileSizeBytes,
+            speedBytesPerSec = 0L,
             verifying = false,
             showDialog = true
         )
@@ -2650,6 +2690,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             progressPercent = 0,
             downloadedBytes = 0L,
             totalBytes = info.fileSizeBytes,
+            speedBytesPerSec = 0L,
             verifying = false
         )
         ApkDownloadWorker.enqueueDownload(context, info)
@@ -2689,6 +2730,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun cancelAppUpdateDownload() {
         val context = getApplication<Application>()
+        downloadDialogMinimizedInSession = false
         val info = currentReleaseInfo()
             ?: appUpdateRepository.loadSavedRelease(context, BuildConfig.VERSION_CODE)
 
@@ -2710,6 +2752,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun minimizeDownloadDialog() {
         val current = _appUpdateUiState.value as? AppUpdateUiState.Downloading ?: return
+        downloadDialogMinimizedInSession = true
         _appUpdateUiState.value = current.copy(showDialog = false)
     }
 
@@ -2735,6 +2778,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             progressPercent = cur.progressPercent,
             downloadedBytes = cur.downloadedBytes,
             totalBytes = cur.totalBytes,
+            speedBytesPerSec = cur.speedBytesPerSec,
             verifying = cur.verifying
         )
     }

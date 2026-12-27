@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.InstallMobile
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -129,7 +130,12 @@ fun AppUpdateHomeCard(
                                 } else {
                                     val downMb = AppUpdateRepository.formatMegabytes(state.downloadedBytes)
                                     val totalMb = AppUpdateRepository.formatMegabytes(state.totalBytes)
-                                    "${state.progressPercent}% · $downMb / $totalMb"
+                                    val speedLabel = AppUpdateRepository.formatSpeed(state.speedBytesPerSec)
+                                    if (speedLabel.isNotBlank()) {
+                                        "${state.progressPercent}% · $downMb / $totalMb · $speedLabel"
+                                    } else {
+                                        "${state.progressPercent}% · $downMb / $totalMb"
+                                    }
                                 }
                                 Text(
                                     text = subtitle,
@@ -547,6 +553,7 @@ fun AppUpdateModalDialog(
                         )
                         val downMb = AppUpdateRepository.formatMegabytes(currentState.downloadedBytes)
                         val totalMb = AppUpdateRepository.formatMegabytes(currentState.totalBytes)
+                        val speedLabel = AppUpdateRepository.formatSpeed(currentState.speedBytesPerSec)
 
                         Column(
                             modifier = Modifier
@@ -602,12 +609,13 @@ fun AppUpdateModalDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    val detailLabel = when {
+                                        currentState.verifying -> "Verifying SHA-256 checksum"
+                                        speedLabel.isNotBlank() -> "$downMb / $totalMb · $speedLabel"
+                                        else -> "$downMb / $totalMb"
+                                    }
                                     Text(
-                                        text = if (currentState.verifying) {
-                                            "Verifying SHA-256 checksum"
-                                        } else {
-                                            "$downMb / $totalMb"
-                                        },
+                                        text = detailLabel,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = colors.text
                                     )
@@ -836,6 +844,76 @@ fun InstallPermissionExplanationDialog(
             ) {
                 Text(
                     text = stringResource(R.string.update_dialog_later),
+                    color = colors.primary
+                )
+            }
+        }
+    )
+}
+
+/**
+ * Short explanation shown on Android 13+ before requesting POST_NOTIFICATIONS,
+ * so users know notifications are used for new releases and download progress.
+ */
+@Composable
+fun NotificationPermissionExplanationDialog(
+    onAllow: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = AppTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(AppRadius.card),
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.Notifications,
+                contentDescription = null,
+                tint = colors.primary,
+                modifier = Modifier.size(28.dp)
+            )
+        },
+        title = {
+            Text(
+                text = stringResource(R.string.update_notif_permission_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.text
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.update_notif_permission_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.muted
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onAllow,
+                shape = RoundedCornerShape(AppRadius.input),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("notif_permission_allow_button")
+            ) {
+                Text(
+                    text = stringResource(R.string.update_notif_permission_allow),
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("notif_permission_not_now_button")
+            ) {
+                Text(
+                    text = stringResource(R.string.update_notif_permission_not_now),
                     color = colors.primary
                 )
             }

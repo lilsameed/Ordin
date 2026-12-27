@@ -5,14 +5,14 @@
     <string name="widget_description">Live classes, exam papers, holidays, and campus notices. Freely resizable from 2×1 up to full day.</string>
     <string name="widget_refresh_cd">Refresh widget</string>
     <string name="widget_refresh">Refresh schedule</string>
-    <string name="update_dialog_title">Update available</string>
+    <string name="update_dialog_title">New update available</string>
     <string name="update_dialog_default_notes">A newer version of Ordin is available with improvements and fixes.</string>
     <string name="update_dialog_confirm">Update Now</string>
     <string name="update_dialog_install">Install</string>
     <string name="update_dialog_later">Later</string>
     <string name="update_dialog_cancel">Cancel</string>
-    <string name="update_card_title">Update available</string>
-    <string name="update_card_ready_title">Update ready to install</string>
+    <string name="update_card_title">New update available</string>
+    <string name="update_card_ready_title">Download complete</string>
     <string name="update_card_action">Update Now</string>
     <string name="update_downloading_title">Downloading update</string>
     <string name="update_verifying_title">Verifying update…</string>
@@ -21,4 +21,8 @@
     <string name="update_permission_title">Allow app installs</string>
     <string name="update_permission_body">To install this update, turn on \"Allow from this source\" for Ordin in Android settings. Installation will resume automatically when you return.</string>
     <string name="update_permission_open_settings">Open Settings</string>
+    <string name="update_notif_permission_title">Allow update notifications</string>
+    <string name="update_notif_permission_body">Allow notifications so Ordin can alert you when a new version is released and show live download progress in your notification bar.</string>
+    <string name="update_notif_permission_allow">Allow</string>
+    <string name="update_notif_permission_not_now">Not now</string>
 </resources>

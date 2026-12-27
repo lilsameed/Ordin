@@ -692,6 +692,7 @@ fun AboutScreen(
                 val pct = (downloadingState.progressPercent / 100f).coerceIn(0f, 1f)
                 val downMb = com.example.storage.AppUpdateRepository.formatMegabytes(downloadingState.downloadedBytes)
                 val totalMb = com.example.storage.AppUpdateRepository.formatMegabytes(downloadingState.totalBytes)
+                val speedLabel = com.example.storage.AppUpdateRepository.formatSpeed(downloadingState.speedBytesPerSec)
 
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -726,10 +727,10 @@ fun AboutScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (downloadingState.verifying) {
-                                "Verifying checksum..."
-                            } else {
-                                "${downloadingState.progressPercent}% · $downMb / $totalMb"
+                            text = when {
+                                downloadingState.verifying -> "Verifying checksum..."
+                                speedLabel.isNotBlank() -> "${downloadingState.progressPercent}% · $downMb / $totalMb · $speedLabel"
+                                else -> "${downloadingState.progressPercent}% · $downMb / $totalMb"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.muted

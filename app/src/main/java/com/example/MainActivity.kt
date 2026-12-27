@@ -40,6 +40,7 @@ import com.example.notifications.NotificationHelper
 import com.example.storage.AppUpdateRepository
 import com.example.ui.components.AppUpdateModalDialog
 import com.example.ui.components.InstallPermissionExplanationDialog
+import com.example.ui.components.NotificationPermissionExplanationDialog
 import com.example.ui.screens.TimetableScreen
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.TUTimetableTheme
@@ -56,6 +57,7 @@ class MainActivity : ComponentActivity() {
 
     private var pendingApkPathAfterPermission: String? = null
     private val installPermissionExplanationPath = mutableStateOf<String?>(null)
+    private val showNotificationPermissionExplanation = mutableStateOf(false)
 
     private val unknownSourcesSettingsLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -101,6 +103,7 @@ class MainActivity : ComponentActivity() {
             val pendingInstallApkPath by viewModel.pendingInstallApkPath.collectAsState()
             val requestNotifPerm by viewModel.requestUpdateNotificationPermission.collectAsState()
             val explanationApkPath by installPermissionExplanationPath
+            val showNotifRationale by showNotificationPermissionExplanation
             val isSystemDark = isSystemInDarkTheme()
             val useDarkTheme = when (themeOverride) {
                 "light" -> false
@@ -175,6 +178,18 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
+
+                    if (showNotifRationale) {
+                        NotificationPermissionExplanationDialog(
+                            onAllow = {
+                                showNotificationPermissionExplanation.value = false
+                                launchPostNotificationsPermissionPrompt()
+                            },
+                            onDismiss = {
+                                showNotificationPermissionExplanation.value = false
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -187,11 +202,16 @@ class MainActivity : ComponentActivity() {
             Manifest.permission.POST_NOTIFICATIONS
         ) == PackageManager.PERMISSION_GRANTED
         if (!granted) {
-            try {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } catch (_: Exception) {
-                // Never crash if launcher is unavailable
-            }
+            showNotificationPermissionExplanation.value = true
+        }
+    }
+
+    private fun launchPostNotificationsPermissionPrompt() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        try {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } catch (_: Exception) {
+            // Never crash if launcher is unavailable
         }
     }
 
@@ -256,6 +276,12 @@ class MainActivity : ComponentActivity() {
         if (!target.isNullOrBlank()) {
             viewModel.onNotificationTargetReceived(target)
             intent.removeExtra(NotificationHelper.EXTRA_OPEN_TARGET)
+            return
+        }
+        val fcmType = intent?.getStringExtra("type")
+        if (fcmType.equals("app_update", ignoreCase = true)) {
+            viewModel.onNotificationTargetReceived(NotificationHelper.TARGET_APP_UPDATE)
+            intent?.removeExtra("type")
         }
     }
 }

@@ -31,6 +31,7 @@ data class AppUpdateInfo(
 
 enum class AppUpdateFailureReason {
     NO_INTERNET,
+    SERVER_ERROR,
     LOW_STORAGE,
     CHECKSUM_MISMATCH,
     DOWNLOAD_FAILED
@@ -61,8 +62,9 @@ sealed interface AppUpdateUiState {
         val progressPercent: Int,
         val downloadedBytes: Long,
         val totalBytes: Long,
-        val verifying: Boolean,
-        val showDialog: Boolean
+        val speedBytesPerSec: Long = 0L,
+        val verifying: Boolean = false,
+        val showDialog: Boolean = true
     ) : AppUpdateUiState
 
     data class Failed(
@@ -448,6 +450,17 @@ class AppUpdateRepository {
             if (bytes <= 0L) return "0.0 MB"
             val mb = bytes.toDouble() / (1024.0 * 1024.0)
             return String.format(Locale.US, "%.1f MB", mb)
+        }
+
+        fun formatSpeed(bytesPerSec: Long): String {
+            if (bytesPerSec <= 0L) return ""
+            return if (bytesPerSec >= 1024L * 1024L) {
+                val mbps = bytesPerSec.toDouble() / (1024.0 * 1024.0)
+                String.format(Locale.US, "%.1f MB/s", mbps)
+            } else {
+                val kbps = (bytesPerSec.toDouble() / 1024.0).coerceAtLeast(1.0)
+                String.format(Locale.US, "%.0f KB/s", kbps)
+            }
         }
 
         fun hasZipMagicHeader(file: File): Boolean {

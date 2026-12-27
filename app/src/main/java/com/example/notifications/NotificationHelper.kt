@@ -28,6 +28,7 @@ object NotificationHelper {
     const val TARGET_TIMETABLE_UPDATED = "timetable_updated"
     const val TARGET_EXAM_UPDATED = "exam_updated"
     const val TARGET_APP_UPDATE = "app_update"
+    const val TARGET_APP_UPDATE_INSTALL = "app_update_install"
 
     const val NOTIFICATION_ID_TIMETABLE_UPDATED = 888888
     const val NOTIFICATION_ID_EXAM_UPDATED = 888889
@@ -305,7 +306,7 @@ object NotificationHelper {
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(EXTRA_OPEN_TARGET, TARGET_APP_UPDATE)
+            putExtra(EXTRA_OPEN_TARGET, TARGET_APP_UPDATE_INSTALL)
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
@@ -314,11 +315,11 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val body = "Ordin v$versionName has finished downloading. Tap to install."
+        val body = "Ordin v$versionName is verified and ready to install."
         val notification = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_logo)
             .setColor(ContextCompat.getColor(context, R.color.notification_accent))
-            .setContentTitle("Update ready to install")
+            .setContentTitle("Download complete, tap to install")
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -340,7 +341,8 @@ object NotificationHelper {
         progressPercent: Int,
         downloadedBytes: Long,
         totalBytes: Long,
-        verifying: Boolean
+        speedBytesPerSec: Long = 0L,
+        verifying: Boolean = false
     ): android.app.Notification {
         createNotificationChannel(context)
 
@@ -374,12 +376,12 @@ object NotificationHelper {
         }
         val downMb = com.example.storage.AppUpdateRepository.formatMegabytes(downloadedBytes)
         val totalMb = com.example.storage.AppUpdateRepository.formatMegabytes(totalBytes)
-        val detail = if (verifying) {
-            "Checking download integrity"
-        } else if (totalBytes > 0L) {
-            "$downMb / $totalMb"
-        } else {
-            "Starting download…"
+        val speedLabel = com.example.storage.AppUpdateRepository.formatSpeed(speedBytesPerSec)
+        val detail = when {
+            verifying -> "Checking download integrity"
+            totalBytes > 0L && speedLabel.isNotBlank() -> "$downMb / $totalMb · $speedLabel"
+            totalBytes > 0L -> "$downMb / $totalMb"
+            else -> "Starting download…"
         }
 
         val smallIcon = if (verifying) {
@@ -425,7 +427,8 @@ object NotificationHelper {
         progressPercent: Int,
         downloadedBytes: Long,
         totalBytes: Long,
-        verifying: Boolean
+        speedBytesPerSec: Long = 0L,
+        verifying: Boolean = false
     ) {
         try {
             val notification = buildDownloadProgressNotification(
@@ -435,6 +438,7 @@ object NotificationHelper {
                 progressPercent = progressPercent,
                 downloadedBytes = downloadedBytes,
                 totalBytes = totalBytes,
+                speedBytesPerSec = speedBytesPerSec,
                 verifying = verifying
             )
             NotificationManagerCompat.from(context).notify(

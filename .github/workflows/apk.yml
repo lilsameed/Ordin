@@ -3,6 +3,10 @@ name: Build APK
 on:
   workflow_dispatch:
     inputs:
+      version_name:
+        description: "Version name (e.g. 1.2)"
+        required: true
+        default: "1.2"
       notes:
         description: "What's new"
         default: "• Bug fixes and improvements"
@@ -21,8 +25,16 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Set version code
-        run: echo "VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set version metadata
+        env:
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          echo "VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=${INPUT_VERSION_NAME}" >> "$GITHUB_ENV"
 
       - name: Restore private files
         env:
@@ -45,8 +57,19 @@ jobs:
           name: Ordin
           path: app/build/outputs/apk/release/app-release.apk
 
-      - name: Release
+      - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES: ${{ inputs.notes }}
-        run: gh release create "v$VERSION_CODE" app/build/outputs/apk/release/app-release.apk --notes "$NOTES"
+        run: |
+          gh release create "v$VERSION_CODE" app/build/outputs/apk/release/app-release.apk \
+            --title "Ordin v$VERSION_NAME ($VERSION_CODE)" \
+            --notes "$NOTES"
+
+      - name: Publish Firebase release record and send FCM notification
+        env:
+          APK_PATH: app/build/outputs/apk/release/app-release.apk
+          APK_URL: https://github.com/${{ github.repository }}/releases/download/v${{ env.VERSION_CODE }}/app-release.apk
+          RELEASE_NOTES: ${{ inputs.notes }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: node scripts/publish-release.mjs
