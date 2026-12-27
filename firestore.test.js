@@ -715,4 +715,48 @@ test("10. Audit logs are append-only for active admins; nobody can update or del
   await assertFails(ownerDb.collection("auditLogs").doc("log_1").delete());
 });
 
+test("11. app_config/android allows public read and active admin validated writes, blocking students/guests/invalid URLs", async () => {
+  await seedAdmins();
+  const ownerDb = adminAuthContext(OWNER_UID, OWNER_USERNAME);
+  const subDb = adminAuthContext(SUBADMIN_UID, SUBADMIN_USERNAME);
+  const disabledDb = adminAuthContext(DISABLED_SUBADMIN_UID, DISABLED_SUBADMIN_USERNAME);
+  const studentDb = googleAuthContext(STUDENT_UID, "student@gmail.com");
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+
+  const validUpdateConfig = {
+    latestVersionCode: 2,
+    apkUrl: "https://example.com/releases/ordin-v2.apk",
+    notes: "Bug fixes and faster schedule sync."
+  };
+
+  // Guests, signed-in students, and disabled admins cannot write app_config/android
+  await assertFails(guestDb.collection("app_config").doc("android").set(validUpdateConfig));
+  await assertFails(studentDb.collection("app_config").doc("android").set(validUpdateConfig));
+  await assertFails(disabledDb.collection("app_config").doc("android").set(validUpdateConfig));
+
+  // Invalid payloads (non-https URL, non-positive version code, wrong doc id) are rejected even for admins
+  await assertFails(ownerDb.collection("app_config").doc("android").set({ ...validUpdateConfig, apkUrl: "http://insecure.example.com/app.apk" }));
+  await assertFails(ownerDb.collection("app_config").doc("android").set({ ...validUpdateConfig, apkUrl: "javascript:alert(1)" }));
+  await assertFails(ownerDb.collection("app_config").doc("android").set({ ...validUpdateConfig, latestVersionCode: 0 }));
+  await assertFails(ownerDb.collection("app_config").doc("other").set(validUpdateConfig));
+
+  // Active owner and subadmin can create/update app_config/android
+  await assertSucceeds(ownerDb.collection("app_config").doc("android").set(validUpdateConfig));
+  await assertSucceeds(subDb.collection("app_config").doc("android").set({
+    latestVersionCode: 3,
+    apkUrl: "https://example.com/releases/ordin-v3.apk",
+    notes: "New widget layout."
+  }));
+
+  // Anyone (unauthenticated guest or signed-in student) can read app_config/android
+  await assertSucceeds(guestDb.collection("app_config").doc("android").get());
+  await assertSucceeds(studentDb.collection("app_config").doc("android").get());
+  await assertFails(guestDb.collection("app_config").doc("other").get());
+
+  // Students cannot delete; active admin can delete
+  await assertFails(studentDb.collection("app_config").doc("android").delete());
+  await assertSucceeds(ownerDb.collection("app_config").doc("android").delete());
+});
+
+
 

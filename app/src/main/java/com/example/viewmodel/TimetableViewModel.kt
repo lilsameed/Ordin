@@ -11,6 +11,10 @@ import com.example.data.DepartmentsData
 import com.example.model.*
 import com.example.parser.TeacherNormalizer
 import android.net.Uri
+import com.example.BuildConfig
+import com.example.storage.AppUpdateCheckResult
+import com.example.storage.AppUpdateInfo
+import com.example.storage.AppUpdateRepository
 import com.example.storage.FeedbackCategory
 import com.example.storage.FeedbackRepository
 import com.example.storage.FeedbackSendResult
@@ -52,6 +56,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val repository = TimetableRepository(application.applicationContext)
     private val feedbackRepository = FeedbackRepository()
+    private val appUpdateRepository = AppUpdateRepository()
     val authManager: UserAuthManager = UserAuthManager.getInstance()
 
     private val auth: FirebaseAuth? by lazy {
@@ -192,6 +197,15 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     private val _pendingNotificationTarget = MutableStateFlow<String?>(null)
     val pendingNotificationTarget: StateFlow<String?> = _pendingNotificationTarget.asStateFlow()
 
+    private val _availableAppUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    val availableAppUpdate: StateFlow<AppUpdateInfo?> = _availableAppUpdate.asStateFlow()
+
+    private val _isCheckingAppUpdate = MutableStateFlow(false)
+    val isCheckingAppUpdate: StateFlow<Boolean> = _isCheckingAppUpdate.asStateFlow()
+
+    private val _appUpdateCheckStatus = MutableStateFlow<String?>(null)
+    val appUpdateCheckStatus: StateFlow<String?> = _appUpdateCheckStatus.asStateFlow()
+
     private var sessionAuthTimeMillis: Long = System.currentTimeMillis()
 
     fun onNotificationTargetReceived(target: String?) {
@@ -227,6 +241,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         com.example.notifications.OrdinMessagingService.syncTopicSubscription(
             repository.notificationSettings.value.timetableUpdatesAlert
         )
+
+        checkForAppUpdate(manual = false)
 
         viewModelScope.launch {
             // Load saved Room cache immediately for offline support (empty until published from Ordin Admin)
@@ -2224,6 +2240,52 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             }
             fbUser.updateProfile(profileUpdates)
         }
+    }
+
+    fun checkForAppUpdate(manual: Boolean = false) {
+        if (_isCheckingAppUpdate.value) return
+        viewModelScope.launch {
+            _isCheckingAppUpdate.value = true
+            if (manual) {
+                _appUpdateCheckStatus.value = null
+            }
+            try {
+                when (
+                    val result = appUpdateRepository.checkForUpdate(
+                        context = getApplication(),
+                        firestore = firestore,
+                        currentVersionCode = BuildConfig.VERSION_CODE
+                    )
+                ) {
+                    is AppUpdateCheckResult.UpdateAvailable -> {
+                        _availableAppUpdate.value = result.info
+                        if (manual) {
+                            _appUpdateCheckStatus.value = null
+                        }
+                    }
+                    AppUpdateCheckResult.UpToDate -> {
+                        if (manual) {
+                            _appUpdateCheckStatus.value = "You are on the latest version."
+                        }
+                    }
+                    AppUpdateCheckResult.OfflineOrFailed -> {
+                        if (manual) {
+                            _appUpdateCheckStatus.value = "Unable to check for updates right now."
+                        }
+                    }
+                }
+            } finally {
+                _isCheckingAppUpdate.value = false
+            }
+        }
+    }
+
+    fun dismissAppUpdateDialog() {
+        _availableAppUpdate.value = null
+    }
+
+    fun clearAppUpdateCheckStatus() {
+        _appUpdateCheckStatus.value = null
     }
 
     private fun parseMinutes(timeStr: String): Int {

@@ -5,4 +5,8 @@
     <string name="widget_description">Live classes, exam papers, holidays, and campus notices. Freely resizable from 2×1 up to full day.</string>
     <string name="widget_refresh_cd">Refresh widget</string>
     <string name="widget_refresh">Refresh schedule</string>
+    <string name="update_dialog_title">Update available</string>
+    <string name="update_dialog_default_notes">A newer version of Ordin is available to download.</string>
+    <string name="update_dialog_confirm">Update</string>
+    <string name="update_dialog_later">Later</string>
 </resources>

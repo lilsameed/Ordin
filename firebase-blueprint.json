@@ -299,6 +299,20 @@
         "createdAtMillis": { "type": "integer" }
       },
       "required": ["action", "targetType", "targetSummary", "actorUid", "actorName", "actorUsername", "actorRole", "createdAtMillis"]
+    },
+    "AppConfigAndroid": {
+      "title": "AppConfigAndroid",
+      "description": "In-app Android update configuration with latestVersionCode, HTTPS apkUrl, and optional release notes.",
+      "type": "object",
+      "properties": {
+        "latestVersionCode": { "type": "number" },
+        "apkUrl": { "type": "string" },
+        "notes": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedByUid": { "type": "string" },
+        "updatedByName": { "type": "string" }
+      },
+      "required": ["latestVersionCode", "apkUrl"]
     }
   },
   "firestore": {
@@ -319,6 +333,12 @@
         "$ref": "#/entities/CampusNotice"
       },
       "description": "Live campus notice banner for Ordin Home and the Android Home Screen Widget (public read; owner and subadmin write/delete)."
+    },
+    "/app_config/android": {
+      "schema": {
+        "$ref": "#/entities/AppConfigAndroid"
+      },
+      "description": "Android in-app update metadata (public read; active admin write/delete)."
     },
     "/inboxMessages/{messageId}": {
       "schema": {

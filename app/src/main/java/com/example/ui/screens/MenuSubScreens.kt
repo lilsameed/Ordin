@@ -490,11 +490,12 @@ fun AboutScreen(
 
     val colors = AppTheme.colors
     val context = LocalContext.current
-    val timetableData by viewModel.timetableData.collectAsState()
-    val examDateSheet by viewModel.examDateSheet.collectAsState()
-    val timetableVersion = timetableData?.meta?.version?.takeIf { it.isNotBlank() } ?: "Not published"
-    val examSheetLabel = examDateSheet?.title?.takeIf { it.isNotBlank() }
-        ?: if (examDateSheet != null) "Published" else "Not published"
+    val isCheckingUpdate by viewModel.isCheckingAppUpdate.collectAsState()
+    val updateCheckStatus by viewModel.appUpdateCheckStatus.collectAsState()
+
+    DisposableEffect(Unit) {
+        onDispose { viewModel.clearAppUpdateCheckStatus() }
+    }
 
     val hasPrivacy = AppConfig.PRIVACY_POLICY_URL.isNotBlank()
     val hasTerms = AppConfig.TERMS_URL.isNotBlank()
@@ -619,30 +620,11 @@ fun AboutScreen(
                 ) {
                     LabelValueRow(label = "App version", value = BuildConfig.VERSION_NAME)
                 }
-                HorizontalDivider(
-                    thickness = 1.dp,
-                    color = colors.line,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-                LabelValueRow(
-                    label = "Timetable version",
-                    value = timetableVersion,
-                    modifier = Modifier.testTag("about_timetable_version_row")
-                )
-                HorizontalDivider(
-                    thickness = 1.dp,
-                    color = colors.line,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-                LabelValueRow(
-                    label = "Exam date sheet",
-                    value = examSheetLabel,
-                    modifier = Modifier.testTag("about_exam_version_row")
-                )
             }
 
             OutlinedButton(
-                onClick = { },
+                onClick = { viewModel.checkForAppUpdate(manual = true) },
+                enabled = !isCheckingUpdate,
                 shape = RoundedCornerShape(AppRadius.input),
                 border = BorderStroke(1.dp, colors.outlineBorder),
                 colors = ButtonDefaults.outlinedButtonColors(
@@ -654,16 +636,36 @@ fun AboutScreen(
                     .height(52.dp)
                     .testTag("about_check_updates_button")
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Update,
-                    contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(20.dp)
-                )
+                if (isCheckingUpdate) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.primary
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Update,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Check for updates",
+                    text = if (isCheckingUpdate) "Checking for updates..." else "Check for updates",
                     style = MaterialTheme.typography.labelLarge
+                )
+            }
+
+            updateCheckStatus?.let { status ->
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.muted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("about_update_status_text")
                 )
             }
 

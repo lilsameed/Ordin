@@ -220,6 +220,29 @@ service cloud.firestore {
              data.updatedAtMillis > 0;
     }
 
+    function isValidAppConfigAndroidDoc(data) {
+      return data is map &&
+             data.keys().hasAll(['latestVersionCode', 'apkUrl']) &&
+             data.keys().hasOnly([
+               'latestVersionCode',
+               'apkUrl',
+               'notes',
+               'updatedAtMillis',
+               'updatedByUid',
+               'updatedByName'
+             ]) &&
+             data.latestVersionCode is number &&
+             data.latestVersionCode >= 1 &&
+             data.apkUrl is string &&
+             data.apkUrl.size() >= 12 &&
+             data.apkUrl.size() <= 1000 &&
+             data.apkUrl.matches('^https://[^\\s]+$') &&
+             (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 2000)) &&
+             (!('updatedAtMillis' in data) || data.updatedAtMillis == null || (data.updatedAtMillis is int && data.updatedAtMillis > 0)) &&
+             isOptionalShortString(data, 'updatedByUid', 128) &&
+             isOptionalShortString(data, 'updatedByName', 120);
+    }
+
     function isValidTimetableData(td) {
       return td is map &&
              td.keys().hasAll(['meta', 'timeSlots', 'days', 'classes', 'timetable']) &&
@@ -349,6 +372,14 @@ service cloud.firestore {
       allow read: if noticeId == 'current';
       allow create, update: if isActiveAdmin() && noticeId == 'current' && isValidCampusNoticeDoc(request.resource.data);
       allow delete: if isActiveAdmin() && noticeId == 'current';
+    }
+
+    // --- Android App Update Config ---
+    // Anyone can read app_config/android for in-app update checks; only active admins can write or delete it.
+    match /app_config/{configId} {
+      allow read: if configId == 'android';
+      allow create, update: if isActiveAdmin() && configId == 'android' && isValidAppConfigAndroidDoc(request.resource.data);
+      allow delete: if isActiveAdmin() && configId == 'android';
     }
 
     // --- Separate per-faculty timetable collections ---
