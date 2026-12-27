@@ -490,8 +490,11 @@ fun AboutScreen(
 
     val colors = AppTheme.colors
     val context = LocalContext.current
-    val isCheckingUpdate by viewModel.isCheckingAppUpdate.collectAsState()
+    val updateUiState by viewModel.appUpdateUiState.collectAsState()
     val updateCheckStatus by viewModel.appUpdateCheckStatus.collectAsState()
+    val isCheckingUpdate = updateUiState is com.example.storage.AppUpdateUiState.Checking
+    val downloadingState = updateUiState as? com.example.storage.AppUpdateUiState.Downloading
+    val failedState = updateUiState as? com.example.storage.AppUpdateUiState.Failed
 
     DisposableEffect(Unit) {
         onDispose { viewModel.clearAppUpdateCheckStatus() }
@@ -622,9 +625,16 @@ fun AboutScreen(
                 }
             }
 
+            val isBusy = isCheckingUpdate || downloadingState != null
             OutlinedButton(
-                onClick = { viewModel.checkForAppUpdate(manual = true) },
-                enabled = !isCheckingUpdate,
+                onClick = {
+                    if (failedState != null) {
+                        viewModel.retryAppUpdate()
+                    } else {
+                        viewModel.checkForAppUpdate(manual = true)
+                    }
+                },
+                enabled = !isBusy,
                 shape = RoundedCornerShape(AppRadius.input),
                 border = BorderStroke(1.dp, colors.outlineBorder),
                 colors = ButtonDefaults.outlinedButtonColors(
@@ -636,7 +646,7 @@ fun AboutScreen(
                     .height(52.dp)
                     .testTag("about_check_updates_button")
             ) {
-                if (isCheckingUpdate) {
+                if (isBusy) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
@@ -651,10 +661,45 @@ fun AboutScreen(
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
+                val buttonLabel = when {
+                    isCheckingUpdate -> "Checking for updates..."
+                    downloadingState != null -> {
+                        val pct = downloadingState.progressPercent
+                        if (pct != null) "Downloading update ($pct%)..." else "Downloading update..."
+                    }
+                    failedState != null -> "Retry update check"
+                    else -> "Check for updates"
+                }
                 Text(
-                    text = if (isCheckingUpdate) "Checking for updates..." else "Check for updates",
+                    text = buttonLabel,
                     style = MaterialTheme.typography.labelLarge
                 )
+            }
+
+            if (downloadingState != null) {
+                val pct = downloadingState.progressPercent?.let { (it / 100f).coerceIn(0f, 1f) }
+                if (pct != null) {
+                    LinearProgressIndicator(
+                        progress = { pct },
+                        color = colors.primary,
+                        trackColor = colors.line,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .testTag("about_update_progress_bar")
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        color = colors.primary,
+                        trackColor = colors.line,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .testTag("about_update_progress_bar")
+                    )
+                }
             }
 
             updateCheckStatus?.let { status ->

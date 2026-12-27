@@ -13,8 +13,10 @@ import com.example.parser.TeacherNormalizer
 import android.net.Uri
 import com.example.BuildConfig
 import com.example.storage.AppUpdateCheckResult
+import com.example.storage.AppUpdateDownloadResult
 import com.example.storage.AppUpdateInfo
 import com.example.storage.AppUpdateRepository
+import com.example.storage.AppUpdateUiState
 import com.example.storage.FeedbackCategory
 import com.example.storage.FeedbackRepository
 import com.example.storage.FeedbackSendResult
@@ -197,14 +199,16 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     private val _pendingNotificationTarget = MutableStateFlow<String?>(null)
     val pendingNotificationTarget: StateFlow<String?> = _pendingNotificationTarget.asStateFlow()
 
-    private val _availableAppUpdate = MutableStateFlow<AppUpdateInfo?>(null)
-    val availableAppUpdate: StateFlow<AppUpdateInfo?> = _availableAppUpdate.asStateFlow()
-
-    private val _isCheckingAppUpdate = MutableStateFlow(false)
-    val isCheckingAppUpdate: StateFlow<Boolean> = _isCheckingAppUpdate.asStateFlow()
+    private val _appUpdateUiState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
+    val appUpdateUiState: StateFlow<AppUpdateUiState> = _appUpdateUiState.asStateFlow()
 
     private val _appUpdateCheckStatus = MutableStateFlow<String?>(null)
     val appUpdateCheckStatus: StateFlow<String?> = _appUpdateCheckStatus.asStateFlow()
+
+    private val _pendingInstallApkPath = MutableStateFlow<String?>(null)
+    val pendingInstallApkPath: StateFlow<String?> = _pendingInstallApkPath.asStateFlow()
+
+    private var appUpdateJob: kotlinx.coroutines.Job? = null
 
     private var sessionAuthTimeMillis: Long = System.currentTimeMillis()
 
@@ -242,6 +246,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             repository.notificationSettings.value.timetableUpdatesAlert
         )
 
+        restoreDeferredUpdateIfPresent()
         checkForAppUpdate(manual = false)
 
         viewModelScope.launch {
@@ -2242,46 +2247,202 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private fun restoreDeferredUpdateIfPresent() {
+        val context = getApplication<Application>()
+        val deferred = appUpdateRepository.loadDeferredUpdate(context, BuildConfig.VERSION_CODE)
+        if (deferred != null) {
+            val cachedApk = appUpdateRepository.getValidCachedApk(context, deferred.latestVersionCode)
+            _appUpdateUiState.value = AppUpdateUiState.Ready(
+                info = deferred,
+                apkFilePath = cachedApk?.absolutePath,
+                showDialog = false
+            )
+        }
+    }
+
     fun checkForAppUpdate(manual: Boolean = false) {
-        if (_isCheckingAppUpdate.value) return
-        viewModelScope.launch {
-            _isCheckingAppUpdate.value = true
+        val currentState = _appUpdateUiState.value
+        if (currentState is AppUpdateUiState.Checking || currentState is AppUpdateUiState.Downloading) {
+            return
+        }
+
+        val previousDeferred = appUpdateRepository.loadDeferredUpdate(
+            getApplication(),
+            BuildConfig.VERSION_CODE
+        )
+
+        appUpdateJob?.cancel()
+        appUpdateJob = viewModelScope.launch {
             if (manual) {
                 _appUpdateCheckStatus.value = null
+                _appUpdateUiState.value = AppUpdateUiState.Checking
             }
-            try {
-                when (
-                    val result = appUpdateRepository.checkForUpdate(
-                        context = getApplication(),
-                        firestore = firestore,
-                        currentVersionCode = BuildConfig.VERSION_CODE
-                    )
-                ) {
-                    is AppUpdateCheckResult.UpdateAvailable -> {
-                        _availableAppUpdate.value = result.info
-                        if (manual) {
-                            _appUpdateCheckStatus.value = null
-                        }
-                    }
-                    AppUpdateCheckResult.UpToDate -> {
-                        if (manual) {
-                            _appUpdateCheckStatus.value = "You are on the latest version."
-                        }
-                    }
-                    AppUpdateCheckResult.OfflineOrFailed -> {
-                        if (manual) {
-                            _appUpdateCheckStatus.value = "Unable to check for updates right now."
-                        }
+
+            when (
+                val checkResult = appUpdateRepository.checkLatestRelease(
+                    context = getApplication(),
+                    currentVersionCode = BuildConfig.VERSION_CODE
+                )
+            ) {
+                is AppUpdateCheckResult.UpdateAvailable -> {
+                    val info = checkResult.info
+                    val isAlreadyDeferredVersion = !manual &&
+                        previousDeferred != null &&
+                        previousDeferred.latestVersionCode == info.latestVersionCode
+
+                    if (isAlreadyDeferredVersion) {
+                        // User previously chose "Later" for this exact version:
+                        // keep showing the Home "Update available" card without re-nagging with a popup.
+                        appUpdateRepository.saveDeferredUpdate(getApplication(), info)
+                        val cachedApk = appUpdateRepository.getValidCachedApk(
+                            getApplication(),
+                            info.latestVersionCode
+                        )
+                        _appUpdateUiState.value = AppUpdateUiState.Ready(
+                            info = info,
+                            apkFilePath = cachedApk?.absolutePath,
+                            showDialog = false
+                        )
+                    } else {
+                        startApkDownload(info = info, autoLaunchInstaller = false)
                     }
                 }
-            } finally {
-                _isCheckingAppUpdate.value = false
+
+                AppUpdateCheckResult.UpToDate -> {
+                    appUpdateRepository.clearDeferredUpdateAndCleanup(getApplication())
+                    _appUpdateUiState.value = AppUpdateUiState.Idle
+                    if (manual) {
+                        _appUpdateCheckStatus.value = "You are on the latest version."
+                    }
+                }
+
+                is AppUpdateCheckResult.OfflineOrFailed -> {
+                    if (previousDeferred != null) {
+                        val cachedApk = appUpdateRepository.getValidCachedApk(
+                            getApplication(),
+                            previousDeferred.latestVersionCode
+                        )
+                        _appUpdateUiState.value = AppUpdateUiState.Ready(
+                            info = previousDeferred,
+                            apkFilePath = cachedApk?.absolutePath,
+                            showDialog = false
+                        )
+                    } else if (manual) {
+                        _appUpdateUiState.value = AppUpdateUiState.Failed(
+                            info = null,
+                            message = checkResult.message
+                        )
+                    } else {
+                        _appUpdateUiState.value = AppUpdateUiState.Idle
+                    }
+                    if (manual) {
+                        _appUpdateCheckStatus.value = checkResult.message
+                    }
+                }
             }
         }
     }
 
-    fun dismissAppUpdateDialog() {
-        _availableAppUpdate.value = null
+    private suspend fun startApkDownload(
+        info: AppUpdateInfo,
+        autoLaunchInstaller: Boolean
+    ) {
+        _appUpdateUiState.value = AppUpdateUiState.Downloading(
+            info = info,
+            progressPercent = null,
+            bytesDownloaded = 0L,
+            totalBytes = -1L
+        )
+        _appUpdateCheckStatus.value = null
+
+        val downloadResult = appUpdateRepository.downloadApk(
+            context = getApplication(),
+            info = info,
+            onProgress = { percent, downloaded, total ->
+                _appUpdateUiState.value = AppUpdateUiState.Downloading(
+                    info = info,
+                    progressPercent = percent,
+                    bytesDownloaded = downloaded,
+                    totalBytes = total
+                )
+            }
+        )
+
+        when (downloadResult) {
+            is AppUpdateDownloadResult.Success -> {
+                val apkPath = downloadResult.apkFile.absolutePath
+                if (autoLaunchInstaller) {
+                    appUpdateRepository.saveDeferredUpdate(getApplication(), info)
+                    _appUpdateUiState.value = AppUpdateUiState.Ready(
+                        info = info,
+                        apkFilePath = apkPath,
+                        showDialog = false
+                    )
+                    _pendingInstallApkPath.value = apkPath
+                } else {
+                    _appUpdateUiState.value = AppUpdateUiState.Ready(
+                        info = info,
+                        apkFilePath = apkPath,
+                        showDialog = true
+                    )
+                }
+            }
+
+            is AppUpdateDownloadResult.Failure -> {
+                _appUpdateUiState.value = AppUpdateUiState.Failed(
+                    info = info,
+                    message = downloadResult.message
+                )
+                _appUpdateCheckStatus.value = downloadResult.message
+            }
+        }
+    }
+
+    fun retryAppUpdate() {
+        val current = _appUpdateUiState.value
+        if (current is AppUpdateUiState.Failed && current.info != null) {
+            appUpdateJob?.cancel()
+            appUpdateJob = viewModelScope.launch {
+                startApkDownload(info = current.info, autoLaunchInstaller = false)
+            }
+        } else {
+            checkForAppUpdate(manual = true)
+        }
+    }
+
+    fun onUpdateLaterClicked() {
+        val current = _appUpdateUiState.value as? AppUpdateUiState.Ready ?: return
+        appUpdateRepository.saveDeferredUpdate(getApplication(), current.info)
+        _appUpdateUiState.value = current.copy(showDialog = false)
+    }
+
+    fun onUpdateNowClicked() {
+        val current = _appUpdateUiState.value as? AppUpdateUiState.Ready ?: return
+        val safeApk = appUpdateRepository.resolveSafeCachedApkFile(
+            getApplication(),
+            current.apkFilePath
+        ) ?: appUpdateRepository.getValidCachedApk(
+            getApplication(),
+            current.info.latestVersionCode
+        )
+
+        if (safeApk != null) {
+            appUpdateRepository.saveDeferredUpdate(getApplication(), current.info)
+            _appUpdateUiState.value = current.copy(
+                apkFilePath = safeApk.absolutePath,
+                showDialog = false
+            )
+            _pendingInstallApkPath.value = safeApk.absolutePath
+        } else {
+            appUpdateJob?.cancel()
+            appUpdateJob = viewModelScope.launch {
+                startApkDownload(info = current.info, autoLaunchInstaller = true)
+            }
+        }
+    }
+
+    fun consumePendingInstallApkPath() {
+        _pendingInstallApkPath.value = null
     }
 
     fun clearAppUpdateCheckStatus() {

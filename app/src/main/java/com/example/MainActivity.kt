@@ -3,26 +3,21 @@ package com.example
 import android.animation.ObjectAnimator
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.format.DateFormat
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -32,18 +27,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.core.animation.doOnEnd
+import androidx.core.content.FileProvider
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.notifications.NotificationHelper
 import com.example.storage.AppUpdateRepository
+import com.example.storage.AppUpdateUiState
+import com.example.ui.components.AppUpdateReadyDialog
 import com.example.ui.screens.TimetableScreen
-import com.example.ui.theme.AppRadius
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.TUTimetableTheme
 import com.example.util.LocalIs24HourFormat
@@ -52,9 +46,22 @@ import com.example.viewmodel.TimetableViewModel
 class MainActivity : ComponentActivity() {
 
     private val viewModel: TimetableViewModel by viewModels()
+    private val appUpdateRepository = AppUpdateRepository()
 
     @Volatile
     private var isFirstScreenReady = false
+
+    private var pendingApkPathAfterPermission: String? = null
+
+    private val unknownSourcesSettingsLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val pendingPath = pendingApkPathAfterPermission
+        pendingApkPathAfterPermission = null
+        if (pendingPath != null && canInstallPackages()) {
+            launchApkInstaller(pendingPath)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
@@ -80,12 +87,19 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val themeOverride by viewModel.themeOverride.collectAsState()
-            val availableAppUpdate by viewModel.availableAppUpdate.collectAsState()
+            val appUpdateUiState by viewModel.appUpdateUiState.collectAsState()
+            val pendingInstallApkPath by viewModel.pendingInstallApkPath.collectAsState()
             val isSystemDark = isSystemInDarkTheme()
             val useDarkTheme = when (themeOverride) {
                 "light" -> false
                 "system" -> isSystemDark
                 else -> true
+            }
+
+            LaunchedEffect(pendingInstallApkPath) {
+                val apkPath = pendingInstallApkPath ?: return@LaunchedEffect
+                viewModel.consumePendingInstallApkPath()
+                requestInstallOrLaunchInstaller(apkPath)
             }
 
             var is24HourFormat by remember { mutableStateOf(DateFormat.is24HourFormat(this@MainActivity)) }
@@ -114,61 +128,12 @@ class MainActivity : ComponentActivity() {
                         TimetableScreen(viewModel = viewModel)
                     }
 
-                    availableAppUpdate?.let { updateInfo ->
-                        AlertDialog(
-                            onDismissRequest = { viewModel.dismissAppUpdateDialog() },
-                            containerColor = colors.surface,
-                            shape = RoundedCornerShape(AppRadius.card),
-                            title = {
-                                Text(
-                                    text = stringResource(R.string.update_dialog_title),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = colors.text
-                                )
-                            },
-                            text = {
-                                Text(
-                                    text = updateInfo.notes.ifBlank {
-                                        stringResource(R.string.update_dialog_default_notes)
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.muted
-                                )
-                            },
-                            confirmButton = {
-                                Button(
-                                    onClick = {
-                                        viewModel.dismissAppUpdateDialog()
-                                        openUpdateUrlInBrowser(updateInfo.apkUrl)
-                                    },
-                                    shape = RoundedCornerShape(AppRadius.input),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colors.primary,
-                                        contentColor = colors.onPrimary
-                                    ),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("update_dialog_update_button")
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.update_dialog_confirm),
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                }
-                            },
-                            dismissButton = {
-                                TextButton(
-                                    onClick = { viewModel.dismissAppUpdateDialog() },
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("update_dialog_later_button")
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.update_dialog_later),
-                                        color = colors.primary
-                                    )
-                                }
-                            }
+                    val readyState = appUpdateUiState as? AppUpdateUiState.Ready
+                    if (readyState != null && readyState.showDialog) {
+                        AppUpdateReadyDialog(
+                            info = readyState.info,
+                            onUpdateNow = { viewModel.onUpdateNowClicked() },
+                            onLater = { viewModel.onUpdateLaterClicked() }
                         )
                     }
                 }
@@ -176,16 +141,45 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun openUpdateUrlInBrowser(rawUrl: String) {
-        val safeUrl = AppUpdateRepository.validateHttpsUpdateUrl(rawUrl) ?: return
+    private fun canInstallPackages(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            packageManager.canRequestPackageInstalls()
+    }
+
+    private fun requestInstallOrLaunchInstaller(apkPath: String) {
+        val safeFile = appUpdateRepository.resolveSafeCachedApkFile(this, apkPath) ?: return
+        if (!canInstallPackages() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            pendingApkPathAfterPermission = safeFile.absolutePath
+            try {
+                val settingsIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                )
+                unknownSourcesSettingsLauncher.launch(settingsIntent)
+            } catch (_: Exception) {
+                pendingApkPathAfterPermission = null
+            }
+            return
+        }
+        launchApkInstaller(safeFile.absolutePath)
+    }
+
+    private fun launchApkInstaller(apkPath: String) {
+        val safeFile = appUpdateRepository.resolveSafeCachedApkFile(this, apkPath) ?: return
         try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
+            val contentUri = FileProvider.getUriForFile(
+                this,
+                "${BuildConfig.APPLICATION_ID}.fileprovider",
+                safeFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            startActivity(intent)
+            startActivity(installIntent)
         } catch (_: Exception) {
-            // No browser installed or unable to open URL; fail silently
+            // Installer unavailable or denied; never crash
         }
     }
 

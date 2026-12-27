@@ -106,6 +106,7 @@ fun TeacherTimetableScreen(
     val examDateSheet by viewModel.examDateSheet.collectAsState()
     val holidays by viewModel.holidays.collectAsState()
     val campusNotice by viewModel.campusNotice.collectAsState()
+    val appUpdateUiState by viewModel.appUpdateUiState.collectAsState()
     val selectedDay by viewModel.selectedDay.collectAsState()
     val alerts by viewModel.alerts.collectAsState()
     val syncMessage by viewModel.syncMessage.collectAsState()
@@ -229,6 +230,9 @@ fun TeacherTimetableScreen(
                         teacherExamState = teacherExamState,
                         holidays = holidays,
                         campusNotice = campusNotice,
+                        appUpdateUiState = appUpdateUiState,
+                        onUpdateAppClick = { viewModel.onUpdateNowClicked() },
+                        onRetryAppUpdateClick = { viewModel.retryAppUpdate() },
                         allClasses = timetableData?.classes.orEmpty(),
                         openExamDateSheetRequestCount = openExamDateSheetRequestCount,
                         resetTodayRequestCount = resetTodayRequestCount,
@@ -292,6 +296,9 @@ private fun TeacherTodayContent(
     teacherExamState: TeacherExamUiState,
     holidays: List<HolidayItem> = emptyList(),
     campusNotice: com.example.model.CampusNotice? = null,
+    appUpdateUiState: com.example.storage.AppUpdateUiState = com.example.storage.AppUpdateUiState.Idle,
+    onUpdateAppClick: () -> Unit = {},
+    onRetryAppUpdateClick: () -> Unit = {},
     allClasses: List<ClassInfo> = emptyList(),
     openExamDateSheetRequestCount: Int = 0,
     resetTodayRequestCount: Int = 0,
@@ -570,6 +577,21 @@ private fun TeacherTodayContent(
             CampusNoticeBanner(
                 notice = visibleNotice,
                 onDismiss = { dismissedNoticeKey = "${visibleNotice.updatedAtMillis}_${visibleNotice.text}" }
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        val showHomeUpdateCard = when (appUpdateUiState) {
+            is com.example.storage.AppUpdateUiState.Downloading -> true
+            is com.example.storage.AppUpdateUiState.Ready -> !appUpdateUiState.showDialog
+            is com.example.storage.AppUpdateUiState.Failed -> appUpdateUiState.info != null
+            else -> false
+        }
+        if (showHomeUpdateCard) {
+            AppUpdateHomeCard(
+                state = appUpdateUiState,
+                onUpdateClick = onUpdateAppClick,
+                onRetryClick = onRetryAppUpdateClick
             )
             Spacer(modifier = Modifier.height(10.dp))
         }

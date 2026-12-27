@@ -637,6 +637,7 @@ private fun StudentHomeContent(
 
     val holidays by viewModel.holidays.collectAsState()
     val campusNotice by viewModel.campusNotice.collectAsState()
+    val appUpdateUiState by viewModel.appUpdateUiState.collectAsState()
     var dismissedNoticeKey by remember { mutableStateOf<String?>(null) }
 
     val accountPhotoUrl = customProfileImage.ifBlank { currentUser?.photoUrl.orEmpty() }
@@ -921,6 +922,21 @@ private fun StudentHomeContent(
             CampusNoticeBanner(
                 notice = visibleNotice,
                 onDismiss = { dismissedNoticeKey = "${visibleNotice.updatedAtMillis}_${visibleNotice.text}" }
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        val showHomeUpdateCard = when (val updateState = appUpdateUiState) {
+            is com.example.storage.AppUpdateUiState.Downloading -> true
+            is com.example.storage.AppUpdateUiState.Ready -> !updateState.showDialog
+            is com.example.storage.AppUpdateUiState.Failed -> updateState.info != null
+            else -> false
+        }
+        if (showHomeUpdateCard) {
+            AppUpdateHomeCard(
+                state = appUpdateUiState,
+                onUpdateClick = { viewModel.onUpdateNowClicked() },
+                onRetryClick = { viewModel.retryAppUpdate() }
             )
             Spacer(modifier = Modifier.height(10.dp))
         }
